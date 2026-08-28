@@ -118,7 +118,7 @@ static Task TestTodos()
     snapshot.Settings.AutoCompleteParentTodo = true;
     snapshot.Normalize();
 
-    Assert(snapshot.SchemaVersion == 6 && group.Name == "发布", "Todo data should upgrade to schema 6 and normalize group names.");
+    Assert(snapshot.SchemaVersion == 7 && group.Name == "发布", "Todo data should upgrade to schema 7 and normalize group names.");
     Assert(group.Left == 245 && group.Top == 180 && group.Width == 520 && group.Height == 610 &&
            group.PinMode == PinMode.AlwaysOnTop && group.IsHidden,
         "Todo group window geometry, pin mode, and visibility should survive normalization.");
@@ -288,6 +288,12 @@ static Task TestSchema()
            legacyDefaults.Settings.NewTodoHotkey == AppSettings.DefaultNewTodoHotkey &&
            legacyDefaults.Settings.ManagerHotkey == AppSettings.DefaultManagerHotkey,
         "Schema 5 default shortcuts should migrate away from common Windows and browser shortcuts.");
+    var versionSixDefaults = new NoteSnapshot { SchemaVersion = 6 };
+    versionSixDefaults.Settings.ManagerHotkey = "Ctrl+Alt+M";
+    versionSixDefaults.Normalize();
+    Assert(versionSixDefaults.SchemaVersion == 7 &&
+           versionSixDefaults.Settings.ManagerHotkey == AppSettings.DefaultManagerHotkey,
+        "Schema 6 manager shortcut should migrate away from the Windows Magnifier shortcut.");
     var known = new NoteGroup { Name = "  工作  " };
     var orphan = new NoteDocument
     {
@@ -307,7 +313,7 @@ static Task TestSchema()
     snapshot.Settings.NewNoteHotkeyEnabled = false;
     snapshot.Normalize();
 
-    Assert(snapshot.SchemaVersion == 6, "Old snapshots should normalize to the current schema.");
+    Assert(snapshot.SchemaVersion == 7, "Old snapshots should normalize to the current schema.");
     Assert(known.Name == "工作", "Group names should normalize.");
     Assert(orphan.GroupId is null, "Unknown group references should move to ungrouped.");
     Assert(orphan.IsHidden, "Hidden state must survive normalization.");

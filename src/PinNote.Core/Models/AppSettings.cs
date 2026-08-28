@@ -4,7 +4,7 @@ public sealed class AppSettings
 {
     public const string DefaultNewNoteHotkey = "Ctrl+Alt+N";
     public const string DefaultNewTodoHotkey = "Ctrl+Alt+T";
-    public const string DefaultManagerHotkey = "Ctrl+Alt+M";
+    public const string DefaultManagerHotkey = "Ctrl+Alt+G";
 
     public bool StartWithWindows { get; set; }
 
@@ -86,7 +86,8 @@ public sealed class AppSettings
     {
         if (string.Equals(NewNoteHotkey, "Ctrl+Shift+N", StringComparison.OrdinalIgnoreCase))
             NewNoteHotkey = DefaultNewNoteHotkey;
-        if (string.Equals(ManagerHotkey, "Ctrl+Shift+B", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(ManagerHotkey, "Ctrl+Shift+B", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(ManagerHotkey, "Ctrl+Alt+M", StringComparison.OrdinalIgnoreCase))
             ManagerHotkey = DefaultManagerHotkey;
     }
 

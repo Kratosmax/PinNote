@@ -92,11 +92,12 @@ public sealed partial class App : System.Windows.Application
 
         CreateTrayIcon();
         _globalHotkeyService = new GlobalHotkeyService(OnNewNoteHotkey, OnNewTodoHotkey, OnManagerHotkey);
-        var hotkeyError = _globalHotkeyService.TryApply(_snapshot.Settings);
-        WriteHotkeyProbe(hotkeyError is null ? "registration:ok" : $"registration:error:{hotkeyError}");
-        if (hotkeyError is not null)
+        var hotkeysApplied = _globalHotkeyService.TryApply(_snapshot.Settings, out var hotkeyMessage);
+        WriteHotkeyProbe(hotkeyMessage is null ? "registration:ok" : $"registration:warning:{hotkeyMessage}");
+        if (hotkeyMessage is not null)
         {
-            _trayIcon?.ShowBalloonTip(5000, "PinNote 快捷键未启用", hotkeyError, Forms.ToolTipIcon.Warning);
+            _trayIcon?.ShowBalloonTip(5000, "PinNote 部分快捷键未启用", hotkeyMessage, Forms.ToolTipIcon.Warning);
+            if (hotkeysApplied) _saveCoordinator.MarkDirty();
         }
 
         if (_snapshot.Notes.All(note => note.DeletedAt is not null))
@@ -629,10 +630,12 @@ public sealed partial class App : System.Windows.Application
     private string? TryApplySettings(AppSettings candidate)
     {
         var previous = _snapshot.Settings.Clone();
-        var hotkeyError = _globalHotkeyService?.TryApply(candidate);
-        if (hotkeyError is not null)
+        string? hotkeyMessage = null;
+        var hotkeysApplied = _globalHotkeyService is null ||
+                             _globalHotkeyService.TryApply(candidate, out hotkeyMessage);
+        if (!hotkeysApplied)
         {
-            return hotkeyError;
+            return hotkeyMessage;
         }
 
         try
@@ -641,7 +644,8 @@ public sealed partial class App : System.Windows.Application
         }
         catch (Exception exception) when (exception is UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
         {
-            _ = _globalHotkeyService?.TryApply(previous);
+            _ = _globalHotkeyService?.TryApply(previous, out _);
+            candidate.CopyFrom(previous);
             return $"开机启动设置失败：{exception.Message}";
         }
 
@@ -657,7 +661,7 @@ public sealed partial class App : System.Windows.Application
         MarkDirty();
         ConfigureUpdateTimer();
         RefreshManagerIfVisible();
-        return null;
+        return hotkeyMessage;
     }
 
     private void ConfigureUpdateTimer()

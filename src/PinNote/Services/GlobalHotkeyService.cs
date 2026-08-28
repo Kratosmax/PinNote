@@ -20,7 +20,6 @@ internal sealed class GlobalHotkeyService : IDisposable
     private readonly Action _createNote;
     private readonly Action _createTodo;
     private readonly Action _showManager;
-    private AppSettings? _registeredSettings;
     private bool _newNoteRegistered;
     private bool _newTodoRegistered;
     private bool _managerRegistered;
@@ -43,35 +42,25 @@ internal sealed class GlobalHotkeyService : IDisposable
         _source.AddHook(WndProc);
     }
 
-    public string? TryApply(AppSettings settings)
+    public bool TryApply(AppSettings settings, out string? message)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(settings);
 
         if (!TryValidate(settings, out var newNote, out var newTodo, out var manager, out var validationError))
         {
-            return validationError;
+            message = validationError;
+            return false;
         }
 
-        var previous = _registeredSettings?.Clone();
         UnregisterAll();
-        if (!TryRegister(NewNoteHotkeyId, settings.NewNoteHotkeyEnabled, newNote, "新建便签", out var error) ||
-            !TryRegister(NewTodoHotkeyId, settings.NewTodoHotkeyEnabled, newTodo, "新建待办", out error) ||
-            !TryRegister(ManagerHotkeyId, settings.ManagerHotkeyEnabled, manager, "管理页面", out error))
-        {
-            UnregisterAll();
-            if (previous is not null && TryValidate(previous, out var oldNew, out var oldTodo, out var oldManager, out _))
-            {
-                _ = TryRegister(NewNoteHotkeyId, previous.NewNoteHotkeyEnabled, oldNew, "新建便签", out _);
-                _ = TryRegister(NewTodoHotkeyId, previous.NewTodoHotkeyEnabled, oldTodo, "新建待办", out _);
-                _ = TryRegister(ManagerHotkeyId, previous.ManagerHotkeyEnabled, oldManager, "管理页面", out _);
-                _registeredSettings = previous;
-            }
-            return error;
-        }
+        var warnings = new List<string>();
+        TryRegisterOrDisable(NewNoteHotkeyId, settings, newNote, HotkeyKind.NewNote, "新建便签", warnings);
+        TryRegisterOrDisable(NewTodoHotkeyId, settings, newTodo, HotkeyKind.NewTodo, "新建待办", warnings);
+        TryRegisterOrDisable(ManagerHotkeyId, settings, manager, HotkeyKind.Manager, "管理页面", warnings);
 
-        _registeredSettings = settings.Clone();
-        return null;
+        message = warnings.Count == 0 ? null : $"{string.Join("；", warnings)}。其他快捷键仍可正常使用。";
+        return true;
     }
 
     public static bool TryNormalize(string value, out string normalized)
@@ -150,17 +139,6 @@ internal sealed class GlobalHotkeyService : IDisposable
             error = "管理页面快捷键无效。请至少使用 Ctrl、Shift 或 Alt 中的一个修饰键。";
             return false;
         }
-        var enabledGestures = new[]
-        {
-            settings.NewNoteHotkeyEnabled ? newNote : null,
-            settings.NewTodoHotkeyEnabled ? newTodo : null,
-            settings.ManagerHotkeyEnabled ? manager : null
-        }.OfType<KeyGesture>().ToArray();
-        if (enabledGestures.Select(gesture => (gesture.Key, gesture.Modifiers)).Distinct().Count() != enabledGestures.Length)
-        {
-            error = "多个功能不能使用同一个快捷键。";
-            return false;
-        }
         return true;
     }
 
@@ -191,6 +169,48 @@ internal sealed class GlobalHotkeyService : IDisposable
         if (id == NewTodoHotkeyId) _newTodoRegistered = true;
         if (id == ManagerHotkeyId) _managerRegistered = true;
         return true;
+    }
+
+    private void TryRegisterOrDisable(
+        int id,
+        AppSettings settings,
+        KeyGesture? gesture,
+        HotkeyKind kind,
+        string label,
+        ICollection<string> warnings)
+    {
+        var enabled = kind switch
+        {
+            HotkeyKind.NewNote => settings.NewNoteHotkeyEnabled,
+            HotkeyKind.NewTodo => settings.NewTodoHotkeyEnabled,
+            HotkeyKind.Manager => settings.ManagerHotkeyEnabled,
+            _ => false
+        };
+        if (TryRegister(id, enabled, gesture, label, out _))
+        {
+            return;
+        }
+
+        switch (kind)
+        {
+            case HotkeyKind.NewNote:
+                settings.NewNoteHotkeyEnabled = false;
+                break;
+            case HotkeyKind.NewTodo:
+                settings.NewTodoHotkeyEnabled = false;
+                break;
+            case HotkeyKind.Manager:
+                settings.ManagerHotkeyEnabled = false;
+                break;
+        }
+        warnings.Add($"{label}快捷键已被占用，已取消勾选");
+    }
+
+    private enum HotkeyKind
+    {
+        NewNote,
+        NewTodo,
+        Manager
     }
 
     private static bool IsSupported(KeyGesture gesture) =>

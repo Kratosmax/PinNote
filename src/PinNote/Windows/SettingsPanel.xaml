@@ -129,7 +129,7 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="150" /><ColumnDefinition Width="*" /><ColumnDefinition Width="40" /></Grid.ColumnDefinitions>
                             <CheckBox x:Name="ManagerHotkeyEnabledBox" VerticalAlignment="Center" Content="打开管理页面" />
                             <TextBox x:Name="ManagerHotkeyBox" Grid.Column="1" Height="34" Padding="10,0" IsReadOnly="True" IsEnabled="{Binding IsChecked, ElementName=ManagerHotkeyEnabledBox}" VerticalContentAlignment="Center" PreviewKeyDown="HotkeyBox_PreviewKeyDown" ToolTip="聚焦后按下新的快捷键组合" />
-                            <Button Grid.Column="2" Width="34" Height="34" Margin="6,0,0,0" Style="{StaticResource IconButtonStyle}" Content="&#xE777;" ToolTip="恢复默认 Ctrl+Alt+M" Click="ResetManagerHotkey_Click" />
+                            <Button Grid.Column="2" Width="34" Height="34" Margin="6,0,0,0" Style="{StaticResource IconButtonStyle}" Content="&#xE777;" ToolTip="恢复默认 Ctrl+Alt+G" Click="ResetManagerHotkey_Click" />
                         </Grid>
                     </StackPanel>
                     <Border Height="1" Margin="0,24" Background="#D7DEE0" />

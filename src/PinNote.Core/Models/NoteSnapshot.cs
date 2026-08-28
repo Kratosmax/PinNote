@@ -2,7 +2,7 @@ namespace PinNote.Core.Models;
 
 public sealed class NoteSnapshot
 {
-    public int SchemaVersion { get; set; } = 6;
+    public int SchemaVersion { get; set; } = 7;
 
     public List<NoteDocument> Notes { get; set; } = [];
 
@@ -31,9 +31,9 @@ public sealed class NoteSnapshot
         TodoGroups ??= [];
         TodoItems ??= [];
         Settings ??= new AppSettings();
-        if (SchemaVersion < 6) Settings.MigrateLegacyDefaultHotkeys();
+        if (SchemaVersion < 7) Settings.MigrateLegacyDefaultHotkeys();
         Settings.Normalize();
-        SchemaVersion = 6;
+        SchemaVersion = 7;
         Notes.RemoveAll(note => note is null);
         Groups.RemoveAll(group => group is null);
         TodoGroups.RemoveAll(group => group is null);

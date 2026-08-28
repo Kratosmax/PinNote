@@ -161,6 +161,9 @@ public sealed partial class SettingsPanel : UserControl
         candidate.UpdateNetwork = networkSettings;
 
         var error = _apply(candidate);
+        NewNoteHotkeyEnabledBox.IsChecked = candidate.NewNoteHotkeyEnabled;
+        NewTodoHotkeyEnabledBox.IsChecked = candidate.NewTodoHotkeyEnabled;
+        ManagerHotkeyEnabledBox.IsChecked = candidate.ManagerHotkeyEnabled;
         if (error is not null)
         {
             ErrorText.Text = error;
