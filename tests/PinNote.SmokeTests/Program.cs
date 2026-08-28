@@ -118,7 +118,7 @@ static Task TestTodos()
     snapshot.Settings.AutoCompleteParentTodo = true;
     snapshot.Normalize();
 
-    Assert(snapshot.SchemaVersion == 5 && group.Name == "发布", "Todo data should upgrade to schema 5 and normalize group names.");
+    Assert(snapshot.SchemaVersion == 6 && group.Name == "发布", "Todo data should upgrade to schema 6 and normalize group names.");
     Assert(group.Left == 245 && group.Top == 180 && group.Width == 520 && group.Height == 610 &&
            group.PinMode == PinMode.AlwaysOnTop && group.IsHidden,
         "Todo group window geometry, pin mode, and visibility should survive normalization.");
@@ -256,14 +256,15 @@ static Task TestClone()
     var clone = snapshot.Clone();
     clone.Notes[0].Title = "Changed";
     clone.Settings.EnableMaterial = false;
-    clone.Settings.NewNoteHotkey = "Ctrl+Alt+N";
+    clone.Settings.NewNoteHotkey = "Ctrl+Alt+J";
+    clone.Settings.NewTodoHotkeyEnabled = false;
     clone.Settings.ManagerHotkeyEnabled = false;
     clone.Settings.AutoUpdateEnabled = false;
     clone.Settings.SkippedUpdateVersion = "0.4.0";
     clone.Settings.RememberFavoriteTextColor("#6B5BD2");
     Assert(snapshot.Notes[0].Title == "Original", "Cloned notes must be independent.");
     Assert(snapshot.Settings.EnableMaterial, "Cloned settings must be independent.");
-    Assert(snapshot.Settings.NewNoteHotkey == "Ctrl+Shift+N" && snapshot.Settings.ManagerHotkeyEnabled,
+    Assert(snapshot.Settings.NewNoteHotkey == AppSettings.DefaultNewNoteHotkey && snapshot.Settings.NewTodoHotkeyEnabled && snapshot.Settings.ManagerHotkeyEnabled,
         "Cloned shortcut settings must be independent.");
     Assert(snapshot.Settings.AutoUpdateEnabled && snapshot.Settings.SkippedUpdateVersion.Length == 0,
         "Cloned update settings must be independent.");
@@ -279,6 +280,14 @@ static Task TestClone()
 static Task TestSchema()
 {
     Assert(new AppSettings().RecycleBinRetentionDays == 30, "Recycle-bin retention should default to 30 days.");
+    var legacyDefaults = new NoteSnapshot { SchemaVersion = 5 };
+    legacyDefaults.Settings.NewNoteHotkey = "Ctrl+Shift+N";
+    legacyDefaults.Settings.ManagerHotkey = "Ctrl+Shift+B";
+    legacyDefaults.Normalize();
+    Assert(legacyDefaults.Settings.NewNoteHotkey == AppSettings.DefaultNewNoteHotkey &&
+           legacyDefaults.Settings.NewTodoHotkey == AppSettings.DefaultNewTodoHotkey &&
+           legacyDefaults.Settings.ManagerHotkey == AppSettings.DefaultManagerHotkey,
+        "Schema 5 default shortcuts should migrate away from common Windows and browser shortcuts.");
     var known = new NoteGroup { Name = "  工作  " };
     var orphan = new NoteDocument
     {
@@ -293,18 +302,21 @@ static Task TestSchema()
     };
     var snapshot = new NoteSnapshot { SchemaVersion = 1, Groups = [known], Notes = [orphan] };
     snapshot.Settings.NewNoteHotkey = "  ";
+    snapshot.Settings.NewTodoHotkey = "";
     snapshot.Settings.ManagerHotkey = "";
     snapshot.Settings.NewNoteHotkeyEnabled = false;
     snapshot.Normalize();
 
-    Assert(snapshot.SchemaVersion == 5, "Old snapshots should normalize to the current schema.");
+    Assert(snapshot.SchemaVersion == 6, "Old snapshots should normalize to the current schema.");
     Assert(known.Name == "工作", "Group names should normalize.");
     Assert(orphan.GroupId is null, "Unknown group references should move to ungrouped.");
     Assert(orphan.IsHidden, "Hidden state must survive normalization.");
     Assert(orphan.Left == 321.5 && orphan.Top == 176.25 && orphan.Width == 430 && orphan.Height == 510,
         "Window geometry must survive normalization.");
     Assert(orphan.ModifiedAt != default, "Legacy notes should receive a modified timestamp.");
-    Assert(snapshot.Settings.NewNoteHotkey == "Ctrl+Shift+N" && snapshot.Settings.ManagerHotkey == "Ctrl+Shift+B",
+    Assert(snapshot.Settings.NewNoteHotkey == AppSettings.DefaultNewNoteHotkey &&
+           snapshot.Settings.NewTodoHotkey == AppSettings.DefaultNewTodoHotkey &&
+           snapshot.Settings.ManagerHotkey == AppSettings.DefaultManagerHotkey,
         "Missing shortcut values should normalize to defaults.");
     Assert(!snapshot.Settings.NewNoteHotkeyEnabled, "Shortcut enabled state should survive normalization.");
     Assert(snapshot.Settings.AutoUpdateEnabled, "Legacy settings should enable automatic update checks by default.");
@@ -674,6 +686,8 @@ static async Task TestStore()
             Notes = [new NoteDocument { Title = "中文便签", RtfContent = @"{\rtf1 hello}", IsHidden = true, Left = 222, Top = 333 }]
         };
         snapshot.Settings.NewNoteHotkey = "Ctrl+Alt+J";
+        snapshot.Settings.NewTodoHotkey = "Ctrl+Alt+K";
+        snapshot.Settings.NewTodoHotkeyEnabled = false;
         snapshot.Settings.ManagerHotkeyEnabled = false;
         snapshot.Settings.AutoCompleteParentTodo = true;
         snapshot.Settings.RememberFavoriteTextColor("#6B5BD2");
@@ -702,7 +716,9 @@ static async Task TestStore()
         Assert(loaded.Notes[0].IsHidden && loaded.Notes[0].Left == 222 && loaded.Notes[0].Top == 333,
             "Visibility and geometry should round-trip.");
         Assert(loaded.Groups.Count == 1 && loaded.Notes[0].GroupId == loaded.Groups[0].Id, "Groups should round-trip.");
-        Assert(loaded.Settings.NewNoteHotkey == "Ctrl+Alt+J" && !loaded.Settings.ManagerHotkeyEnabled,
+        Assert(loaded.Settings.NewNoteHotkey == "Ctrl+Alt+J" &&
+               loaded.Settings.NewTodoHotkey == "Ctrl+Alt+K" && !loaded.Settings.NewTodoHotkeyEnabled &&
+               !loaded.Settings.ManagerHotkeyEnabled,
             "Shortcut settings should round-trip.");
         Assert(loaded.Settings.FavoriteTextColors.SequenceEqual(["#6B5BD2"]),
             "Favorite text colors should round-trip.");

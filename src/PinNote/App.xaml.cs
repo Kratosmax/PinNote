@@ -91,7 +91,7 @@ public sealed partial class App : System.Windows.Application
         _updateClient = new UpdateClient();
 
         CreateTrayIcon();
-        _globalHotkeyService = new GlobalHotkeyService(OnNewNoteHotkey, OnManagerHotkey);
+        _globalHotkeyService = new GlobalHotkeyService(OnNewNoteHotkey, OnNewTodoHotkey, OnManagerHotkey);
         var hotkeyError = _globalHotkeyService.TryApply(_snapshot.Settings);
         WriteHotkeyProbe(hotkeyError is null ? "registration:ok" : $"registration:error:{hotkeyError}");
         if (hotkeyError is not null)
@@ -379,6 +379,13 @@ public sealed partial class App : System.Windows.Application
         WriteHotkeyProbe("action:new-note");
         _ = CreateNewNote();
         WriteHotkeyProbe($"note-count:{_snapshot.Notes.Count}");
+    }
+
+    private void OnNewTodoHotkey()
+    {
+        WriteHotkeyProbe("action:new-todo");
+        ShowManager();
+        _managerWindow?.CreateTodo();
     }
 
     private void OnManagerHotkey()

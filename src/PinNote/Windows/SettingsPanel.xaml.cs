@@ -34,6 +34,8 @@ public sealed partial class SettingsPanel : UserControl
         CurrentVersionText.Text = $"当前版本 {currentVersion.ToString(3)}";
         NewNoteHotkeyEnabledBox.IsChecked = settings.NewNoteHotkeyEnabled;
         NewNoteHotkeyBox.Text = settings.NewNoteHotkey;
+        NewTodoHotkeyEnabledBox.IsChecked = settings.NewTodoHotkeyEnabled;
+        NewTodoHotkeyBox.Text = settings.NewTodoHotkey;
         ManagerHotkeyEnabledBox.IsChecked = settings.ManagerHotkeyEnabled;
         ManagerHotkeyBox.Text = settings.ManagerHotkey;
         foreach (var proxy in settings.UpdateNetwork.Normalize().GithubProxies ?? [])
@@ -114,14 +116,21 @@ public sealed partial class SettingsPanel : UserControl
 
     private void ResetNewNoteHotkey_Click(object sender, RoutedEventArgs e)
     {
-        NewNoteHotkeyBox.Text = "Ctrl+Shift+N";
+        NewNoteHotkeyBox.Text = AppSettings.DefaultNewNoteHotkey;
         NewNoteHotkeyEnabledBox.IsChecked = true;
+        ErrorText.Text = string.Empty;
+    }
+
+    private void ResetNewTodoHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        NewTodoHotkeyBox.Text = AppSettings.DefaultNewTodoHotkey;
+        NewTodoHotkeyEnabledBox.IsChecked = true;
         ErrorText.Text = string.Empty;
     }
 
     private void ResetManagerHotkey_Click(object sender, RoutedEventArgs e)
     {
-        ManagerHotkeyBox.Text = "Ctrl+Shift+B";
+        ManagerHotkeyBox.Text = AppSettings.DefaultManagerHotkey;
         ManagerHotkeyEnabledBox.IsChecked = true;
         ErrorText.Text = string.Empty;
     }
@@ -141,6 +150,8 @@ public sealed partial class SettingsPanel : UserControl
         candidate.AutoUpdateEnabled = AutoUpdateBox.IsChecked == true;
         candidate.NewNoteHotkeyEnabled = NewNoteHotkeyEnabledBox.IsChecked == true;
         candidate.NewNoteHotkey = NewNoteHotkeyBox.Text;
+        candidate.NewTodoHotkeyEnabled = NewTodoHotkeyEnabledBox.IsChecked == true;
+        candidate.NewTodoHotkey = NewTodoHotkeyBox.Text;
         candidate.ManagerHotkeyEnabled = ManagerHotkeyEnabledBox.IsChecked == true;
         candidate.ManagerHotkey = ManagerHotkeyBox.Text;
         if (!TryBuildNetworkSettings(out var networkSettings))

@@ -105,6 +105,11 @@ public sealed partial class ManagerWindow : Window
     internal void ShowTodoModeForVisualQa() => SwitchMode(todoMode: true);
     public void ShowNoteMode() => SwitchMode(todoMode: false);
     public void ShowTodoMode() => SwitchMode(todoMode: true);
+    public void CreateTodo()
+    {
+        SwitchMode(todoMode: true);
+        CreateTodoInSelectedGroup();
+    }
 
     internal void SelectTodosForVisualQa()
     {
@@ -533,17 +538,7 @@ public sealed partial class ManagerWindow : Window
     {
         if (_todoMode)
         {
-            if (GroupList.SelectedItem is not GroupFilter { Id: { } groupId }) return;
-            var title = PromptForName("\u65b0\u5efa\u5f85\u529e", "\u5f85\u529e\u4e8b\u9879", string.Empty);
-            if (title is null) return;
-            _snapshot.TodoItems.Add(new TodoItem
-            {
-                GroupId = groupId,
-                Title = title,
-                SortOrder = _snapshot.TodoItems.Count(item => item.GroupId == groupId && item.ParentId is null)
-            });
-            _changed();
-            ApplyTodoFilter();
+            CreateTodoInSelectedGroup();
             return;
         }
 
@@ -554,6 +549,21 @@ public sealed partial class ManagerWindow : Window
             _changed();
         }
         RefreshAll();
+    }
+
+    private void CreateTodoInSelectedGroup()
+    {
+        if (GroupList.SelectedItem is not GroupFilter { Id: { } groupId }) return;
+        var title = PromptForName("\u65b0\u5efa\u5f85\u529e", "\u5f85\u529e\u4e8b\u9879", string.Empty);
+        if (title is null) return;
+        _snapshot.TodoItems.Add(new TodoItem
+        {
+            GroupId = groupId,
+            Title = title,
+            SortOrder = _snapshot.TodoItems.Count(item => item.GroupId == groupId && item.ParentId is null)
+        });
+        _changed();
+        ApplyTodoFilter();
     }
 
     private void OpenNote_Click(object sender, RoutedEventArgs e)

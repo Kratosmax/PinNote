@@ -2,6 +2,10 @@ namespace PinNote.Core.Models;
 
 public sealed class AppSettings
 {
+    public const string DefaultNewNoteHotkey = "Ctrl+Alt+N";
+    public const string DefaultNewTodoHotkey = "Ctrl+Alt+T";
+    public const string DefaultManagerHotkey = "Ctrl+Alt+M";
+
     public bool StartWithWindows { get; set; }
 
     public bool EnableMaterial { get; set; } = true;
@@ -12,11 +16,15 @@ public sealed class AppSettings
 
     public bool NewNoteHotkeyEnabled { get; set; } = true;
 
-    public string NewNoteHotkey { get; set; } = "Ctrl+Shift+N";
+    public string NewNoteHotkey { get; set; } = DefaultNewNoteHotkey;
+
+    public bool NewTodoHotkeyEnabled { get; set; } = true;
+
+    public string NewTodoHotkey { get; set; } = DefaultNewTodoHotkey;
 
     public bool ManagerHotkeyEnabled { get; set; } = true;
 
-    public string ManagerHotkey { get; set; } = "Ctrl+Shift+B";
+    public string ManagerHotkey { get; set; } = DefaultManagerHotkey;
 
     public UpdateNetworkSettings UpdateNetwork { get; set; } = UpdateNetworkSettings.Default;
 
@@ -34,6 +42,8 @@ public sealed class AppSettings
         SkippedUpdateVersion = SkippedUpdateVersion,
         NewNoteHotkeyEnabled = NewNoteHotkeyEnabled,
         NewNoteHotkey = NewNoteHotkey,
+        NewTodoHotkeyEnabled = NewTodoHotkeyEnabled,
+        NewTodoHotkey = NewTodoHotkey,
         ManagerHotkeyEnabled = ManagerHotkeyEnabled,
         ManagerHotkey = ManagerHotkey,
         UpdateNetwork = new UpdateNetworkSettings(UpdateNetwork.GithubProxies?.ToList(), UpdateNetwork.HttpProxy).Normalize(),
@@ -51,6 +61,8 @@ public sealed class AppSettings
         SkippedUpdateVersion = source.SkippedUpdateVersion;
         NewNoteHotkeyEnabled = source.NewNoteHotkeyEnabled;
         NewNoteHotkey = source.NewNoteHotkey;
+        NewTodoHotkeyEnabled = source.NewTodoHotkeyEnabled;
+        NewTodoHotkey = source.NewTodoHotkey;
         ManagerHotkeyEnabled = source.ManagerHotkeyEnabled;
         ManagerHotkey = source.ManagerHotkey;
         UpdateNetwork = new UpdateNetworkSettings(source.UpdateNetwork.GithubProxies?.ToList(), source.UpdateNetwork.HttpProxy).Normalize();
@@ -61,12 +73,21 @@ public sealed class AppSettings
 
     public void Normalize()
     {
-        NewNoteHotkey = string.IsNullOrWhiteSpace(NewNoteHotkey) ? "Ctrl+Shift+N" : NewNoteHotkey.Trim();
-        ManagerHotkey = string.IsNullOrWhiteSpace(ManagerHotkey) ? "Ctrl+Shift+B" : ManagerHotkey.Trim();
+        NewNoteHotkey = string.IsNullOrWhiteSpace(NewNoteHotkey) ? DefaultNewNoteHotkey : NewNoteHotkey.Trim();
+        NewTodoHotkey = string.IsNullOrWhiteSpace(NewTodoHotkey) ? DefaultNewTodoHotkey : NewTodoHotkey.Trim();
+        ManagerHotkey = string.IsNullOrWhiteSpace(ManagerHotkey) ? DefaultManagerHotkey : ManagerHotkey.Trim();
         SkippedUpdateVersion = SkippedUpdateVersion?.Trim() ?? string.Empty;
         UpdateNetwork = (UpdateNetwork ?? UpdateNetworkSettings.Default).Normalize();
         FavoriteTextColors = NormalizeFavoriteTextColors(FavoriteTextColors);
         RecycleBinRetentionDays = Math.Clamp(RecycleBinRetentionDays, 1, 3650);
+    }
+
+    public void MigrateLegacyDefaultHotkeys()
+    {
+        if (string.Equals(NewNoteHotkey, "Ctrl+Shift+N", StringComparison.OrdinalIgnoreCase))
+            NewNoteHotkey = DefaultNewNoteHotkey;
+        if (string.Equals(ManagerHotkey, "Ctrl+Shift+B", StringComparison.OrdinalIgnoreCase))
+            ManagerHotkey = DefaultManagerHotkey;
     }
 
     public bool RememberFavoriteTextColor(string value)

@@ -2,18 +2,16 @@
 
 PinNote 是一款面向 Windows 10 / Windows 11 的轻量桌面便签工具。它使用 WPF 和 .NET 8 构建，支持桌面便签、全局置顶、分级提醒、统一管理和全局快捷键，数据默认只保存在本机。
 
-当前版本：`0.9.0`
+当前版本：`0.10.0`
 
-> **0.6.0 升级提示：** `0.6.0` 的自动更新会在启动新版更新器之前被临时 ZIP 文件锁阻断，因此无法自动安装 `0.6.1`。请从 [最新 Release](https://github.com/Kratosmax/PinNote/releases/latest) 手动下载并安装一次 `0.9.0`；便签和设置保存在 `%LOCALAPPDATA%\PinNote`，不会因覆盖安装或替换便携包而删除。升级后，后续自动更新恢复正常。
+> **0.6.0 升级提示：** `0.6.0` 的自动更新会在启动新版更新器之前被临时 ZIP 文件锁阻断，因此无法自动安装 `0.6.1`。请从 [最新 Release](https://github.com/Kratosmax/PinNote/releases/latest) 手动下载并安装一次 `0.10.0`；便签和设置保存在 `%LOCALAPPDATA%\PinNote`，不会因覆盖安装或替换便携包而删除。升级后，后续自动更新恢复正常。
 
-## 0.9.0 本轮更新
+## 0.10.0 本轮更新
 
-- 新增回收站：便签和待办删除后可恢复，默认保留 30 天，并可在设置中自定义保留期限。
-- 新增统一搜索与筛选，可跨便签和待办查找，并按提醒、逾期和完成状态筛选。
-- 新增提醒中心，集中查看便签和待办的提醒时间与逾期状态。
-- 稍后提醒新增 5 分钟、30 分钟、1 小时和明天 09:00 四种预设。
-- 支持复制便签和整棵待办；复制的待办会保留层级与提醒，并重置为未完成。
-- 托盘中的便签与待办菜单改为对等结构，补齐待办入口，并修复管理页图标和待办文字垂直对齐。
+- 新增“新建待办”全局快捷键，触发后直接进入待办管理并打开新建窗口；没有待办分组时自动创建“我的待办”。
+- 默认快捷键调整为 `Ctrl+Alt+N` 新建便签、`Ctrl+Alt+T` 新建待办、`Ctrl+Alt+M` 打开管理页面。
+- 三个快捷键均可独立启用、关闭和重设；重复组合或被其他程序占用时保留当前有效配置并给出提示。
+- 从旧版本升级时，原默认的 `Ctrl+Shift+N` 与 `Ctrl+Shift+B` 自动迁移到新默认组合；用户自定义快捷键保持不变。
 
 ## 下载选择
 
@@ -133,10 +131,11 @@ GitHub URL 前缀服务会看到完整 GitHub 下载 URL。建议优先使用可
 
 | 功能 | 默认组合 |
 | --- | --- |
-| 新建便签 | `Ctrl+Shift+N` |
-| 打开管理页面 | `Ctrl+Shift+B` |
+| 新建便签 | `Ctrl+Alt+N` |
+| 新建待办 | `Ctrl+Alt+T` |
+| 打开管理页面 | `Ctrl+Alt+M` |
 
-在托盘菜单的“设置”中聚焦快捷键输入框并按下新组合即可修改。两个快捷键可以分别关闭；如果组合重复或已被其他程序占用，设置不会覆盖当前有效配置。
+在托盘菜单的“设置”中聚焦快捷键输入框并按下新组合即可修改。三个快捷键可以分别关闭；如果组合重复或已被其他程序占用，设置不会覆盖当前有效配置。
 
 ## 自行编译
 
@@ -197,7 +196,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 产物目录：
 
 ```text
-temp/release/v0.9.0/
+temp/release/v0.10.0/
 ```
 
 独立复核真实 ZIP 和签名清单：
@@ -206,14 +205,14 @@ temp/release/v0.9.0/
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-framework-dependent `
-  --manifest temp/release/v0.9.0/update.json `
-  --package temp/release/v0.9.0/PinNote-0.9.0-Lite-Portable.zip
+  --manifest temp/release/v0.10.0/update.json `
+  --package temp/release/v0.10.0/PinNote-0.10.0-Lite-Portable.zip
 
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-self-contained `
-  --manifest temp/release/v0.9.0/update-full.json `
-  --package temp/release/v0.9.0/PinNote-0.9.0-Full-Portable.zip
+  --manifest temp/release/v0.10.0/update-full.json `
+  --package temp/release/v0.10.0/PinNote-0.10.0-Full-Portable.zip
 ```
 
 ### GitHub 发布流程
