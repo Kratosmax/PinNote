@@ -120,6 +120,7 @@ public sealed partial class NoteWindow : Window
             LevelNormal.IsChecked = _note.ReminderLevel == ReminderLevel.Normal;
             LevelStrong.IsChecked = _note.ReminderLevel == ReminderLevel.Strong;
             LevelUltra.IsChecked = _note.ReminderLevel == ReminderLevel.Ultra;
+            RefreshReminderQuickActionTooltips();
         }
         finally
         {
@@ -379,28 +380,47 @@ public sealed partial class NoteWindow : Window
 
     private void QuickReminder_Click(object sender, RoutedEventArgs e)
     {
-        var now = DateTime.Now;
-        var due = (((FrameworkElement)sender).Tag as string) switch
+        if (((FrameworkElement)sender).Tag is not string value ||
+            !Enum.TryParse<SnoozePreset>(value, out var preset))
         {
-            "hour" => TrimMilliseconds(now.AddHours(1)),
-            "today" when now.TimeOfDay < TimeSpan.FromHours(18) => now.Date.AddHours(18),
-            "today" => now.Date.AddDays(1).AddHours(18),
-            "tomorrow" => now.Date.AddDays(1).AddHours(9),
-            _ => TrimMilliseconds(now.AddHours(1))
-        };
+            return;
+        }
+
+        var due = SnoozePlanner.GetDue(preset, DateTimeOffset.Now);
         _suppressSelectionAnimation = true;
         try
         {
-            ReminderDate.SelectedDate = due.Date;
-            ReminderHour.Text = due.Hour.ToString("00");
-            ReminderMinute.Text = due.Minute.ToString("00");
-            ReminderSecond.Text = due.Second.ToString("00");
+            ReminderDate.SelectedDate = due.LocalDateTime.Date;
+            ReminderHour.Text = due.LocalDateTime.Hour.ToString("00");
+            ReminderMinute.Text = due.LocalDateTime.Minute.ToString("00");
+            ReminderSecond.Text = due.LocalDateTime.Second.ToString("00");
         }
         finally
         {
             _suppressSelectionAnimation = false;
         }
+        RefreshReminderQuickActionTooltips();
         AnimateTimeSelection();
+    }
+
+    private void QuickReminder_ToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is Button { Tag: string value } && Enum.TryParse<SnoozePreset>(value, out var preset))
+        {
+            ((Button)sender).ToolTip = $"设置为 {SnoozePlanner.GetDue(preset, DateTimeOffset.Now).LocalDateTime:yyyy-MM-dd HH:mm:ss}";
+        }
+    }
+
+    private void RefreshReminderQuickActionTooltips()
+    {
+        var now = DateTimeOffset.Now;
+        foreach (var button in ReminderQuickActions.Children.OfType<Button>())
+        {
+            if (button.Tag is string value && Enum.TryParse<SnoozePreset>(value, out var preset))
+            {
+                button.ToolTip = $"设置为 {SnoozePlanner.GetDue(preset, now).LocalDateTime:yyyy-MM-dd HH:mm:ss}";
+            }
+        }
     }
 
     private ReminderLevel SelectedReminderLevel()

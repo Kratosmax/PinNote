@@ -99,12 +99,29 @@ public sealed partial class TodoGroupWindow : Window
         FrameBorder.BeginAnimation(Border.BorderThicknessProperty, thickness);
     }
 
+    public void RefreshReminderSignal()
+    {
+        var level = _snapshot.TodoItems
+            .Where(item => item.GroupId == _group.Id && item.DeletedAt is null && !item.IsCompleted && item.ReminderState == ReminderState.Triggered)
+            .Select(item => item.ReminderLevel)
+            .DefaultIfEmpty()
+            .Max();
+        if (!_snapshot.TodoItems.Any(item => item.GroupId == _group.Id && item.DeletedAt is null && !item.IsCompleted && item.ReminderState == ReminderState.Triggered))
+        {
+            StopReminderSignal();
+            return;
+        }
+        ApplyReminderSignal(level);
+    }
+
     public void StopReminderSignal()
     {
         FrameBorder.BeginAnimation(Border.BorderThicknessProperty, null);
         if (FrameBorder.BorderBrush is SolidColorBrush brush) brush.BeginAnimation(SolidColorBrush.ColorProperty, null);
         SetStaticReminderVisual();
     }
+
+
 
     public void AllowCloseAndClose() { _allowClose = true; Close(); }
 

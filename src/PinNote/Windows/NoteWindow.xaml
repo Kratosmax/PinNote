@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="PinNote"
-        Width="360" Height="420" MinWidth="280" MinHeight="260"
+        Width="360" Height="420" MinWidth="280" MinHeight="420"
         WindowStyle="None" ResizeMode="CanResizeWithGrip"
         AllowsTransparency="False" Background="Transparent"
         UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType"
@@ -145,11 +145,13 @@
                         <Button Grid.Column="1" Width="28" Height="28" Background="Transparent" BorderBrush="Transparent" Content="&#xE711;"
                                 FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="收起" Click="ToggleReminderPanel_Click" />
                     </Grid>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                        <Button Style="{StaticResource ReminderChipStyle}" Content="1 小时后" Tag="hour" Click="QuickReminder_Click" />
-                        <Button Style="{StaticResource ReminderChipStyle}" Content="今天 18:00" Tag="today" Click="QuickReminder_Click" />
-                        <Button Style="{StaticResource ReminderChipStyle}" Content="明天 09:00" Tag="tomorrow" Click="QuickReminder_Click" />
-                    </StackPanel>
+                    <WrapPanel x:Name="ReminderQuickActions" Margin="0,0,0,8">
+                        <Button Style="{StaticResource ReminderChipStyle}" Content="一小时后" Tag="OneHour" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
+                        <Button Style="{StaticResource ReminderChipStyle}" Content="两小时后" Tag="TwoHours" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
+                        <Button Style="{StaticResource ReminderChipStyle}" Content="明早" Tag="TomorrowMorning" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
+                        <Button Style="{StaticResource ReminderChipStyle}" Content="明午" Tag="TomorrowNoon" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
+                        <Button Style="{StaticResource ReminderChipStyle}" Content="明晚" Tag="TomorrowEvening" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
+                    </WrapPanel>
                     <Border x:Name="TimePickerSurface" Margin="0,0,0,8" Background="#00FFFFFF" CornerRadius="4">
                     <Grid>
                         <Grid.ColumnDefinitions>

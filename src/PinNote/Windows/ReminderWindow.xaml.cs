@@ -98,6 +98,14 @@ public sealed partial class ReminderWindow : Window
         menu.IsOpen = true;
     }
 
+    private void SnoozePreset_ToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string value } && Enum.TryParse<SnoozePreset>(value, out var preset))
+        {
+            ((MenuItem)sender).ToolTip = $"设置为 {SnoozePlanner.GetDue(preset, DateTimeOffset.Now).LocalDateTime:yyyy-MM-dd HH:mm:ss}";
+        }
+    }
+
     private void SnoozePreset_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuItem { Tag: string value } ||

@@ -221,8 +221,9 @@ public sealed partial class App : System.Windows.Application
             MarkDirty();
             RefreshManagerIfVisible();
         };
-        window.ReminderChanged += _ =>
+        window.ReminderChanged += changedWindow =>
         {
+            CloseStaleReminderWindow(changedWindow.Note.Id);
             MarkDirty();
             _reminderScheduler?.Refresh(_snapshot.Notes, _snapshot.TodoItems);
         };
@@ -247,6 +248,27 @@ public sealed partial class App : System.Windows.Application
         _todoGroupWindows[group.Id] = window;
         _ = new WindowInteropHelper(window).EnsureHandle();
         return window;
+    }
+
+    private void CloseStaleReminderWindow(Guid noteId)
+    {
+        if (_reminderWindows.Remove(noteId, out var reminder))
+        {
+            reminder.CloseWithoutAction();
+        }
+    }
+
+    private void CloseStaleTodoReminderWindow(Guid todoId)
+    {
+        if (_todoReminderWindows.Remove(todoId, out var reminder))
+        {
+            reminder.CloseWithoutAction();
+        }
+    }
+
+    private void InvalidateTodoReminder(TodoItem todo)
+    {
+        CloseStaleTodoReminderWindow(todo.Id);
     }
 
     private void CreateNewTodoGroupFromTray()
@@ -295,6 +317,7 @@ public sealed partial class App : System.Windows.Application
     }
     private void OnTodoGroupWindowChanged()
     {
+        SyncTodoGroupWindows();
         MarkDirty();
         _reminderScheduler?.Refresh(_snapshot.Notes, _snapshot.TodoItems);
         RefreshManagerIfVisible();
@@ -318,7 +341,7 @@ public sealed partial class App : System.Windows.Application
         }
 
         foreach (var todoId in _todoReminderWindows.Keys.Where(todoId =>
-                     _snapshot.TodoItems.All(todo => todo.Id != todoId || todo.DeletedAt is not null)).ToArray())
+                     _snapshot.TodoItems.All(todo => todo.Id != todoId || todo.DeletedAt is not null || todo.IsCompleted || todo.ReminderAt is null || todo.ReminderState != ReminderState.Triggered)).ToArray())
         {
             _todoReminderWindows[todoId].CloseWithoutAction();
             _todoReminderWindows.Remove(todoId);
@@ -771,19 +794,45 @@ public sealed partial class App : System.Windows.Application
     {
         var now = DateTimeOffset.Now;
         var dueNotes = ReminderPlanner.GetDue(_snapshot.Notes, now);
+        var normalReminders = new List<ReminderNotification>();
         foreach (var note in dueNotes)
         {
-            ReminderStateMachine.Trigger(note, now);
-            PresentReminder(note);
+            try
+            {
+                ReminderStateMachine.Trigger(note, now);
+                PresentReminder(note, normalReminders);
+            }
+            catch (Exception exception)
+            {
+                WriteDiagnostic(exception);
+            }
         }
 
         var dueTodos = TodoPlanner.GetDue(_snapshot.TodoItems, now);
         foreach (var todo in dueTodos)
         {
-            TodoPlanner.Trigger(todo, now);
-            PresentTodoReminder(todo);
+            try
+            {
+                TodoPlanner.Trigger(todo, now);
+                PresentTodoReminder(todo, normalReminders);
+            }
+            catch (Exception exception)
+            {
+                WriteDiagnostic(exception);
+            }
         }
 
+        if (normalReminders.Count > 0)
+        {
+            try
+            {
+                ShowNormalReminderNotification(normalReminders);
+            }
+            catch (Exception exception)
+            {
+                WriteDiagnostic(exception);
+            }
+        }
         if (dueNotes.Count > 0 || dueTodos.Count > 0)
         {
             MarkDirty();
@@ -796,17 +845,22 @@ public sealed partial class App : System.Windows.Application
 
     private void ResumeTriggeredReminders()
     {
-        foreach (var note in _snapshot.Notes.Where(note => note.DeletedAt is null && note.ReminderState == ReminderState.Triggered))
+        foreach (var note in _snapshot.Notes.Where(note => note.DeletedAt is null && note.ReminderAt is not null && note.ReminderState == ReminderState.Triggered))
         {
             PresentReminder(note);
         }
-        foreach (var todo in _snapshot.TodoItems.Where(todo => todo.DeletedAt is null && todo.ReminderState == ReminderState.Triggered))
+        foreach (var todo in _snapshot.TodoItems.Where(todo => todo.DeletedAt is null && !todo.IsCompleted && todo.ReminderAt is not null && todo.ReminderState == ReminderState.Triggered))
         {
             PresentTodoReminder(todo);
         }
     }
 
     private void PresentReminder(NoteDocument note)
+    {
+        PresentReminder(note, null);
+    }
+
+    private void PresentReminder(NoteDocument note, List<ReminderNotification>? normalReminders)
     {
         if (!_noteWindows.TryGetValue(note.Id, out var noteWindow))
         {
@@ -822,7 +876,14 @@ public sealed partial class App : System.Windows.Application
             case ReminderLevel.Weak:
                 break;
             case ReminderLevel.Normal:
-                _trayIcon?.ShowBalloonTip(5000, note.Title, "便签提醒已到时间。", Forms.ToolTipIcon.Info);
+                if (normalReminders is null)
+                {
+                    _trayIcon?.ShowBalloonTip(5000, note.Title, "便签提醒已到时间。", Forms.ToolTipIcon.Info);
+                }
+                else
+                {
+                    normalReminders.Add(new ReminderNotification(note.Title, "便签"));
+                }
                 break;
             case ReminderLevel.Strong:
             case ReminderLevel.Ultra:
@@ -874,6 +935,11 @@ public sealed partial class App : System.Windows.Application
 
     private void PresentTodoReminder(TodoItem todo)
     {
+        PresentTodoReminder(todo, null);
+    }
+
+    private void PresentTodoReminder(TodoItem todo, List<ReminderNotification>? normalReminders)
+    {
         if (!_todoGroupWindows.TryGetValue(todo.GroupId, out var groupWindow))
         {
             return;
@@ -885,15 +951,22 @@ public sealed partial class App : System.Windows.Application
             group.IsHidden = false;
         }
         groupWindow.ShowFromTray(activate: false);
-        groupWindow.RefreshData();
-        groupWindow.ApplyReminderSignal(todo.ReminderLevel);
+            groupWindow.RefreshData();
+            groupWindow.RefreshReminderSignal();
 
         switch (todo.ReminderLevel)
         {
             case ReminderLevel.Weak:
                 break;
             case ReminderLevel.Normal:
-                _trayIcon?.ShowBalloonTip(5000, todo.Title, "待办提醒已到时间。", Forms.ToolTipIcon.Info);
+                if (normalReminders is null)
+                {
+                    _trayIcon?.ShowBalloonTip(5000, todo.Title, "待办提醒已到时间。", Forms.ToolTipIcon.Info);
+                }
+                else
+                {
+                    normalReminders.Add(new ReminderNotification(todo.Title, "待办"));
+                }
                 break;
             case ReminderLevel.Strong:
             case ReminderLevel.Ultra:
@@ -901,6 +974,18 @@ public sealed partial class App : System.Windows.Application
                 break;
         }
     }
+
+    private void ShowNormalReminderNotification(IReadOnlyList<ReminderNotification> reminders)
+    {
+        var title = reminders.Count == 1 ? reminders[0].Title : $"PinNote 有 {reminders.Count} 项提醒";
+        var body = reminders.Count == 1
+            ? $"{reminders[0].Type}提醒已到时间。"
+            : string.Join("、", reminders.Take(4).Select(item => item.Title)) +
+              (reminders.Count > 4 ? $" 等 {reminders.Count} 项提醒已到时间。" : " 已到时间。");
+        _trayIcon?.ShowBalloonTip(5000, title, body, Forms.ToolTipIcon.Info);
+    }
+
+    private readonly record struct ReminderNotification(string Title, string Type);
 
     private void PlaceReminderWindow(ReminderWindow reminder)
     {
@@ -930,16 +1015,16 @@ public sealed partial class App : System.Windows.Application
         reminder.SnoozeRequested += (_, due) =>
         {
             TodoPlanner.Snooze(todo, due);
-            groupWindow.StopReminderSignal();
             groupWindow.RefreshData();;
+            groupWindow.RefreshReminderSignal();
             MarkDirty();
             _reminderScheduler?.Refresh(_snapshot.Notes, _snapshot.TodoItems);
         };
         reminder.DismissRequested += _ =>
         {
             TodoPlanner.Dismiss(todo);
-            groupWindow.StopReminderSignal();
             groupWindow.RefreshData();;
+            groupWindow.RefreshReminderSignal();
             MarkDirty();
         };
         reminder.CompleteRequested += _ =>
@@ -947,7 +1032,7 @@ public sealed partial class App : System.Windows.Application
             TodoPlanner.SetCompleted(todo, true, DateTimeOffset.Now);
             TodoPlanner.CompleteEligibleAncestors(_snapshot.TodoItems, todo, DateTimeOffset.Now, parent =>
                 _snapshot.Settings.AutoCompleteParentTodo || TodoDialogs.ConfirmParentCompletion(reminder, parent.Title));
-            groupWindow.StopReminderSignal();
+            groupWindow.RefreshReminderSignal();
             RefreshTodoGroupWindows();
             RefreshManagerIfVisible();
             MarkDirty();

@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using PinNote.Core.Models;
+using PinNote.Core.Reminders;
 using PinNote.Infrastructure;
 
 namespace PinNote.Windows;
@@ -47,10 +48,11 @@ internal static class TodoDialogs
         bool allowClear)
     {
         var value = initial?.LocalDateTime ?? DateTime.Now.AddHours(1);
-        var dialog = Create(owner, title, 560, 334);
+        var dialog = Create(owner, title, 560, 390);
         var panel = CreatePanel();
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(62) });
+        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(44) });
         panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
         panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(100) });
         panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
@@ -71,9 +73,19 @@ internal static class TodoDialogs
         Grid.SetRow(fields, 1);
         panel.Children.Add(fields);
 
+        var quickActions = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        foreach (var (preset, label) in ReminderPresets())
+        {
+            var button = StyledQuickButton(label, preset);
+            button.Click += (_, _) => ApplyReminderPreset(preset, date, hour, minute, second, quickActions);
+            quickActions.Children.Add(button);
+        }
+        Grid.SetRow(quickActions, 2);
+        panel.Children.Add(quickActions);
+
         var levelLabel = new TextBlock { Text = "提醒强度", VerticalAlignment = VerticalAlignment.Center };
         levelLabel.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-        Grid.SetRow(levelLabel, 2);
+        Grid.SetRow(levelLabel, 3);
         panel.Children.Add(levelLabel);
         var levels = new UniformGrid { Columns = 2, Rows = 2, Margin = new Thickness(0, 0, 0, 8) };
         var weak = LevelButton("弱提醒", "窗口边框柔和呼吸数秒，不发送系统通知。", initialLevel == ReminderLevel.Weak);
@@ -82,7 +94,7 @@ internal static class TodoDialogs
         var ultra = LevelButton("超强提醒", "打开置顶大提醒并持续闪动，直到处理。", initialLevel == ReminderLevel.Ultra);
         weak.GroupName = normal.GroupName = strong.GroupName = ultra.GroupName = $"TodoLevel{Guid.NewGuid():N}";
         levels.Children.Add(weak); levels.Children.Add(normal); levels.Children.Add(strong); levels.Children.Add(ultra);
-        Grid.SetRow(levels, 3);
+        Grid.SetRow(levels, 4);
         panel.Children.Add(levels);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
@@ -106,7 +118,7 @@ internal static class TodoDialogs
             dialog.DialogResult = true;
         };
         buttons.Children.Add(cancel); buttons.Children.Add(accept);
-        Grid.SetRow(buttons, 4);
+        Grid.SetRow(buttons, 5);
         panel.Children.Add(buttons);
         SetContent(dialog, panel);
         return dialog.ShowDialog() == true && dialog.Tag is TodoReminderSelection selection ? selection : null;
@@ -199,6 +211,44 @@ internal static class TodoDialogs
         var button = new Button { Content = text, MinWidth = 82, Height = 34 };
         button.SetResourceReference(FrameworkElement.StyleProperty, primary ? "CommandButtonStyle" : "SecondaryButtonStyle");
         return button;
+    }
+
+    private static IEnumerable<(SnoozePreset Preset, string Label)> ReminderPresets() =>
+    [
+        (SnoozePreset.OneHour, "一小时后"),
+        (SnoozePreset.TwoHours, "两小时后"),
+        (SnoozePreset.TomorrowMorning, "明早"),
+        (SnoozePreset.TomorrowNoon, "明午"),
+        (SnoozePreset.TomorrowEvening, "明晚")
+    ];
+
+    private static Button StyledQuickButton(string text, SnoozePreset preset)
+    {
+        var button = StyledButton(text, false);
+        button.MinWidth = 84;
+        button.Margin = new Thickness(0, 0, 6, 0);
+        button.ToolTip = "计算快捷时间";
+        button.ToolTipOpening += (_, _) => button.ToolTip = $"设置为 {SnoozePlanner.GetDue(preset, DateTimeOffset.Now).LocalDateTime:yyyy-MM-dd HH:mm:ss}";
+        return button;
+    }
+
+    private static void ApplyReminderPreset(
+        SnoozePreset preset,
+        DatePicker date,
+        ComboBox hour,
+        ComboBox minute,
+        ComboBox second,
+        Panel quickActions)
+    {
+        var due = SnoozePlanner.GetDue(preset, DateTimeOffset.Now).LocalDateTime;
+        date.SelectedDate = due.Date;
+        hour.Text = due.Hour.ToString("00");
+        minute.Text = due.Minute.ToString("00");
+        second.Text = due.Second.ToString("00");
+        foreach (var button in quickActions.Children.OfType<Button>())
+        {
+            if (button.ToolTip is string) button.ToolTip = null;
+        }
     }
 
     private static ComboBox TimeCombo(int selected, int count) => new()

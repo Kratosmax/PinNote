@@ -2,11 +2,11 @@
 
 PinNote 是一款面向 Windows 10 / Windows 11 的轻量桌面便签工具。它使用 WPF 和 .NET 8 构建，支持桌面便签、全局置顶、分级提醒、统一管理和全局快捷键，数据默认只保存在本机。
 
-当前版本：`1.0.0`
+当前版本：`1.0.1`
 
-> **0.6.0 升级提示：** `0.6.0` 的自动更新会在启动新版更新器之前被临时 ZIP 文件锁阻断，因此无法自动安装后续版本。请从 [最新 Release](https://github.com/Kratosmax/PinNote/releases/latest) 手动下载并安装一次 `1.0.0`；便签和设置保存在 `%LOCALAPPDATA%\PinNote`，不会因覆盖安装或替换便携包而删除。升级后，后续自动更新恢复正常。
+> **0.6.0 升级提示：** `0.6.0` 的自动更新会在启动新版更新器之前被临时 ZIP 文件锁阻断，因此无法自动安装后续版本。请从 [最新 Release](https://github.com/Kratosmax/PinNote/releases/latest) 手动下载并安装一次 `1.0.1`；便签和设置保存在 `%LOCALAPPDATA%\PinNote`，不会因覆盖安装或替换便携包而删除。升级后，后续自动更新恢复正常。
 
-## 1.0.0 首个正式版
+## 1.0.1 提醒修复与快捷时间
 
 - PinNote 进入正式稳定版本，完整提供桌面便签、层级待办、分级提醒、统一管理、回收站和安全自动更新。
 - 默认快捷键为 `Ctrl+Alt+N` 新建便签、`Ctrl+Alt+T` 新建待办、`Ctrl+Alt+G` 打开管理页面。
@@ -196,7 +196,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 产物目录：
 
 ```text
-temp/release/v1.0.0/
+temp/release/v1.0.1/
 ```
 
 独立复核真实 ZIP 和签名清单：
@@ -205,14 +205,14 @@ temp/release/v1.0.0/
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-framework-dependent `
-  --manifest temp/release/v1.0.0/update.json `
-  --package temp/release/v1.0.0/PinNote-1.0.0-Lite-Portable.zip
+  --manifest temp/release/v1.0.1/update.json `
+  --package temp/release/v1.0.1/PinNote-1.0.1-Lite-Portable.zip
 
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-self-contained `
-  --manifest temp/release/v1.0.0/update-full.json `
-  --package temp/release/v1.0.0/PinNote-1.0.0-Full-Portable.zip
+  --manifest temp/release/v1.0.1/update-full.json `
+  --package temp/release/v1.0.1/PinNote-1.0.1-Full-Portable.zip
 ```
 
 ### GitHub 发布流程

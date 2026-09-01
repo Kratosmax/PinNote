@@ -44,11 +44,13 @@
                                     </Style.Triggers>
                                 </Style>
                             </ContextMenu.Resources>
-                            <MenuItem Header="5 分钟后" Tag="FiveMinutes" Click="SnoozePreset_Click" />
-                            <MenuItem Header="30 分钟后" Tag="ThirtyMinutes" Click="SnoozePreset_Click" />
-                            <MenuItem Header="1 小时后" Tag="OneHour" Click="SnoozePreset_Click" />
-                            <Separator />
-                            <MenuItem Header="明天早上 09:00" Tag="TomorrowMorning" Click="SnoozePreset_Click" />
+                            <MenuItem Header="5 分钟后" Tag="FiveMinutes" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                            <MenuItem Header="30 分钟后" Tag="ThirtyMinutes" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                            <MenuItem Header="1 小时后" Tag="OneHour" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                            <MenuItem Header="两小时后" Tag="TwoHours" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                            <MenuItem Header="明早" Tag="TomorrowMorning" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                            <MenuItem Header="明午" Tag="TomorrowNoon" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                            <MenuItem Header="明晚" Tag="TomorrowEvening" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
                         </ContextMenu>
                     </Button.ContextMenu>
                 </Button>

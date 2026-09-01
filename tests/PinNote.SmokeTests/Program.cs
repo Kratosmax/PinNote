@@ -10,6 +10,7 @@ using PinNote.Core.Updates;
 var tests = new (string Name, Func<Task> Run)[]
 {
     ("planner selects due and next reminder", TestPlanner),
+    ("planner handles same-time normal reminders", TestSameTimeReminders),
     ("reminder transitions preserve overdue state", TestTransitions),
     ("todo hierarchy, reminders, and completion normalize safely", TestTodos),
     ("todo drag reorder and reparent reject hierarchy cycles", TestTodoMove),
@@ -61,6 +62,35 @@ static Task TestPlanner()
     return Task.CompletedTask;
 }
 
+static Task TestSameTimeReminders()
+{
+    var now = new DateTimeOffset(2026, 8, 21, 10, 0, 0, TimeSpan.FromHours(8));
+    var dueAt = now.AddMinutes(-1);
+    var first = NewNote(dueAt, ReminderState.Scheduled, ReminderLevel.Normal);
+    var second = NewNote(dueAt, ReminderState.Scheduled, ReminderLevel.Normal);
+    var dismissed = NewNote(dueAt, ReminderState.Dismissed, ReminderLevel.Normal);
+    var deleted = NewNote(dueAt, ReminderState.Scheduled, ReminderLevel.Normal);
+    deleted.DeletedAt = now;
+    var notes = new[] { first, second, dismissed, deleted };
+
+    var dueNotes = ReminderPlanner.GetDue(notes, now);
+    Assert(dueNotes.Count == 2 && dueNotes.Select(note => note.Id).ToHashSet().SetEquals([first.Id, second.Id]),
+        "All same-time scheduled normal notes should be selected together.");
+    foreach (var note in dueNotes) ReminderStateMachine.Trigger(note, now);
+    Assert(first.ReminderState == ReminderState.Dismissed && first.LastTriggeredAt == now &&
+           second.ReminderState == ReminderState.Dismissed && second.LastTriggeredAt == now,
+        "Each same-time normal note should be triggered independently.");
+
+    var group = new TodoGroup { Name = "同刻提醒" };
+    var todo = new TodoItem { GroupId = group.Id, Title = "待办", ReminderAt = dueAt, ReminderLevel = ReminderLevel.Normal };
+    var completed = new TodoItem { GroupId = group.Id, Title = "已完成", ReminderAt = dueAt, IsCompleted = true };
+    var todoDue = TodoPlanner.GetDue([todo, completed], now);
+    Assert(todoDue.SequenceEqual([todo]), "Only incomplete scheduled todos should be selected.");
+    TodoPlanner.Trigger(todo, now);
+    Assert(todo.ReminderState == ReminderState.Dismissed && todo.LastTriggeredAt == now,
+        "A same-time normal todo should be triggered independently.");
+    return Task.CompletedTask;
+}
 static Task TestTransitions()
 {
     var now = DateTimeOffset.Now;
@@ -131,7 +161,11 @@ static Task TestTodos()
     Assert(child.ReminderState == ReminderState.Scheduled && child.ReminderLevel == ReminderLevel.Strong,
         "Snoozing a todo should preserve its reminder strength.");
     TodoPlanner.SetCompleted(child, true, now);
-    Assert(child.IsCompleted && child.CompletedAt == now && !child.IsOverdue(now), "Completing a todo should retain completion evidence and clear overdue emphasis.");
+    Assert(child.IsCompleted && child.CompletedAt == now && !child.IsOverdue(now) &&
+           child.ReminderAt is null && child.ReminderState == ReminderState.Scheduled && child.LastTriggeredAt is null,
+        "Completing a todo should clear its reminder and retain completion evidence.");
+    Assert(TodoPlanner.GetDue([child], now).Count == 0,
+        "Completed todos must not re-enter the due reminder queue.");
     Assert(TodoPlanner.Descendants(snapshot.TodoItems, parent.Id).Select(item => item.Id).ToHashSet()
         .SetEquals([child.Id, grandchild.Id]), "Descendant traversal should include child and grandchild items.");
 
@@ -239,12 +273,20 @@ static Task TestSnoozePlanner()
     Assert(SnoozePlanner.GetDue(SnoozePreset.FiveMinutes, now) == now.AddMinutes(5), "Five-minute snooze should be exact.");
     Assert(SnoozePlanner.GetDue(SnoozePreset.ThirtyMinutes, now) == now.AddMinutes(30), "Thirty-minute snooze should be exact.");
     Assert(SnoozePlanner.GetDue(SnoozePreset.OneHour, now) == now.AddHours(1), "One-hour snooze should be exact.");
-    var tomorrow = SnoozePlanner.GetDue(SnoozePreset.TomorrowMorning, now);
-    Assert(tomorrow.LocalDateTime.Date == now.LocalDateTime.Date.AddDays(1) &&
-           tomorrow.LocalDateTime.TimeOfDay == TimeSpan.FromHours(9),
-        "Tomorrow-morning snooze should target 09:00 local time.");
+    Assert(SnoozePlanner.GetDue(SnoozePreset.TwoHours, now) == now.AddHours(2), "Two-hour snooze should be exact.");
+    AssertTomorrowPreset(SnoozePreset.TomorrowMorning, now, 9, "Tomorrow-morning snooze should target 09:00 local time.");
+    AssertTomorrowPreset(SnoozePreset.TomorrowNoon, now, 12, "Tomorrow-noon snooze should target 12:00 local time.");
+    AssertTomorrowPreset(SnoozePreset.TomorrowEvening, now, 19, "Tomorrow-evening snooze should target 19:00 local time.");
     return Task.CompletedTask;
 }
+
+static void AssertTomorrowPreset(SnoozePreset preset, DateTimeOffset now, int hour, string message)
+{
+    var due = SnoozePlanner.GetDue(preset, now);
+    Assert(due.LocalDateTime.Date == now.LocalDateTime.Date.AddDays(1) &&
+           due.LocalDateTime.TimeOfDay == TimeSpan.FromHours(hour), message);
+}
+
 static Task TestClone()
 {
     var snapshot = new NoteSnapshot { Notes = [new NoteDocument { Title = "Original" }] };

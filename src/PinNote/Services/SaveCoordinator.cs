@@ -57,6 +57,11 @@ internal sealed class SaveCoordinator : IDisposable
         {
             _dirty = true;
             SaveFailed?.Invoke(exception);
+            if (!_disposed)
+            {
+                _timer.Stop();
+                _timer.Start();
+            }
         }
         finally
         {

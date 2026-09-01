@@ -55,6 +55,12 @@ public static class TodoPlanner
     {
         item.IsCompleted = completed;
         item.CompletedAt = completed ? now : null;
+        if (completed)
+        {
+            item.ReminderAt = null;
+            item.ReminderState = ReminderState.Scheduled;
+            item.LastTriggeredAt = null;
+        }
     }
 
     public static IReadOnlyList<TodoItem> CompleteEligibleAncestors(
