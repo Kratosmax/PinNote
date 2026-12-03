@@ -38,6 +38,8 @@ public sealed partial class TodoGroupWindow : Window
         _group = group;
         _snapshot = snapshot;
         _materialEnabled = materialEnabled;
+        CreateTodoButton.KindSelected += kind => AddTodo(kind,
+            string.IsNullOrWhiteSpace(NewTodoBox.Text) ? null : NewTodoBox.Text);
         if (Environment.GetEnvironmentVariable("PINNOTE_VISUAL_QA") == "1") ShowInTaskbar = true;
         Left = group.Left; Top = group.Top; Width = Math.Max(group.Width, MinWidth); Height = Math.Max(group.Height, MinHeight);
         EnsureVisibleOnScreen();
@@ -195,13 +197,18 @@ public sealed partial class TodoGroupWindow : Window
         Changed?.Invoke(this);
     }
 
-    private void AddTodo_Click(object sender, RoutedEventArgs e) => AddTodo();
-    private void NewTodoBox_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) { AddTodo(); e.Handled = true; } }
-    private void AddTodo()
+    private void NewTodoBox_KeyDown(object sender, KeyEventArgs e)
     {
-        var title = NewTodoBox.Text.Trim(); if (title.Length == 0) return;
-        _snapshot.TodoItems.Add(new TodoItem { GroupId = _group.Id, Title = title, SortOrder = _snapshot.TodoItems.Count(item => item.GroupId == _group.Id && item.ParentId is null) });
-        NewTodoBox.Clear(); NotifyChanged();
+        if (e.Key != Key.Enter) return;
+        if (!string.IsNullOrWhiteSpace(NewTodoBox.Text)) AddTodo(TodoCreationKind.Todo, NewTodoBox.Text);
+        e.Handled = true;
+    }
+
+    private void AddTodo(TodoCreationKind kind, string? title)
+    {
+        if (!TodoCreation.TryAdd(this, _snapshot, _group.Id, kind, NotifyChanged, title)) return;
+        NewTodoBox.Clear();
+        NotifyChanged();
     }
 
     private void GroupTitle_TextChanged(object sender, TextChangedEventArgs e)
@@ -256,9 +263,7 @@ public sealed partial class TodoGroupWindow : Window
     }
     private void SetReminder(TodoWindowRow row)
     {
-        var selection = TodoDialogs.PromptForReminder(this, "设置待办提醒", row.Item.ReminderAt, row.Item.ReminderLevel, true); if (selection is null) return;
-        if (selection.Value.Due is { } due) TodoPlanner.Schedule(row.Item, due, selection.Value.Level); else TodoPlanner.ClearReminder(row.Item);
-        NotifyChanged();
+        if (TodoCreation.EditReminder(this, _snapshot.Settings, row.Item, NotifyChanged)) NotifyChanged();
     }
 
     private void Delete_Click(object sender, RoutedEventArgs e) { if (((FrameworkElement)sender).DataContext is TodoWindowRow row) Delete(row); }
@@ -274,7 +279,16 @@ public sealed partial class TodoGroupWindow : Window
 
     private void MultiSelect_Click(object sender, RoutedEventArgs e) => SetMultiSelect(!_multiSelect);
     private void CancelMultiSelect_Click(object sender, RoutedEventArgs e) => SetMultiSelect(false);
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Escape && _multiSelect) { SetMultiSelect(false); e.Handled = true; } }
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        if (CreateTodoButton.TryCloseMenu()) e.Handled = true;
+        else if (_multiSelect)
+        {
+            SetMultiSelect(false);
+            e.Handled = true;
+        }
+    }
     private void ContextMultiSelect_Click(object sender, RoutedEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is not TodoWindowRow row) return;

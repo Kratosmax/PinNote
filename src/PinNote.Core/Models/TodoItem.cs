@@ -10,6 +10,8 @@ public sealed class TodoItem
 
     public string Title { get; set; } = "新待办";
 
+    public TodoCreationKind Kind { get; set; }
+
     public int SortOrder { get; set; }
 
     public bool IsCompleted { get; set; }
@@ -35,6 +37,7 @@ public sealed class TodoItem
         GroupId = GroupId,
         ParentId = ParentId,
         Title = Title,
+        Kind = Kind,
         SortOrder = SortOrder,
         IsCompleted = IsCompleted,
         CompletedAt = CompletedAt,
@@ -48,6 +51,7 @@ public sealed class TodoItem
     public void Normalize()
     {
         Title = string.IsNullOrWhiteSpace(Title) ? "未命名待办" : Title.Trim();
+        if (!Enum.IsDefined(Kind)) Kind = TodoCreationKind.Todo;
         CompletedAt = IsCompleted ? CompletedAt ?? DateTimeOffset.Now : null;
     }
 }

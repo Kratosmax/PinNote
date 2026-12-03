@@ -152,29 +152,7 @@
                         <Button Style="{StaticResource ReminderChipStyle}" Content="明午" Tag="TomorrowNoon" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
                         <Button Style="{StaticResource ReminderChipStyle}" Content="明晚" Tag="TomorrowEvening" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
                     </WrapPanel>
-                    <Border x:Name="TimePickerSurface" Margin="0,0,0,8" Background="#00FFFFFF" CornerRadius="4">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="44" />
-                            <ColumnDefinition Width="12" />
-                            <ColumnDefinition Width="44" />
-                            <ColumnDefinition Width="12" />
-                            <ColumnDefinition Width="44" />
-                        </Grid.ColumnDefinitions>
-                        <DatePicker x:Name="ReminderDate" Grid.Column="0" Height="32" Background="White" BorderBrush="#CBD3D6"
-                                    CalendarStyle="{StaticResource LargeCalendarStyle}"
-                                    SelectedDateChanged="TimeSelection_Changed" />
-                        <ComboBox x:Name="ReminderHour" Grid.Column="1" Height="32" VerticalContentAlignment="Center"
-                                  IsEditable="True" MaxDropDownHeight="260" SelectionChanged="TimeSelection_Changed" />
-                        <TextBlock Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center" Text=":" />
-                        <ComboBox x:Name="ReminderMinute" Grid.Column="3" Height="32" VerticalContentAlignment="Center"
-                                  IsEditable="True" MaxDropDownHeight="260" SelectionChanged="TimeSelection_Changed" />
-                        <TextBlock Grid.Column="4" HorizontalAlignment="Center" VerticalAlignment="Center" Text=":" />
-                        <ComboBox x:Name="ReminderSecond" Grid.Column="5" Height="32" VerticalContentAlignment="Center"
-                                  IsEditable="True" MaxDropDownHeight="260" SelectionChanged="TimeSelection_Changed" />
-                    </Grid>
-                    </Border>
+                    <Border x:Name="TimePickerSurface" Margin="0,0,0,8" Background="#00FFFFFF" CornerRadius="4" />
                     <UniformGrid Columns="2" Rows="2" Margin="-2,0,-2,8">
                         <RadioButton x:Name="LevelWeak" GroupName="ReminderLevel" Style="{StaticResource ReminderLevelStyle}"
                                      Content="弱提醒" Tag="Weak" Checked="ReminderLevel_Checked"

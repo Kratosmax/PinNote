@@ -121,7 +121,7 @@ if (-not [string]::IsNullOrWhiteSpace($PrivateKeyPath)) {
         dotnet run --project tools\PinNote.ReleaseTool\PinNote.ReleaseTool.csproj `
             --configuration $Configuration --no-build -- manifest `
             --version $version --channel $item.Channel --package $item.Package --private-key $resolvedKey `
-            --download-url $downloadUrl --release-notes RELEASE_NOTES.md --output $item.Manifest
+            --download-url $downloadUrl --release-notes RELEASE_NOTES_CURRENT.md --output $item.Manifest
         if ($LASTEXITCODE -ne 0) { throw "签名更新清单生成失败：$($item.Channel)" }
     }
     Copy-Item -LiteralPath $liteManifestPath -Destination $compatibilityManifestPath

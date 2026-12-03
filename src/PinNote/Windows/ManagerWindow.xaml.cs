@@ -58,6 +58,7 @@ public sealed partial class ManagerWindow : Window
         _setTodoGroupVisibility = setTodoGroupVisibility;
         _changed = changed;
         _createSettingsPanel = createSettingsPanel;
+        CreateTodoButton.KindSelected += CreateTodoInSelectedGroup;
         DataContext = this;
         NoteList.ItemsSource = _noteRows;
         TodoList.ItemsSource = _todoRows;
@@ -108,7 +109,7 @@ public sealed partial class ManagerWindow : Window
     public void CreateTodo()
     {
         SwitchMode(todoMode: true);
-        CreateTodoInSelectedGroup();
+        CreateTodoInSelectedGroup(TodoCreationKind.Todo);
     }
 
     internal void SelectTodosForVisualQa()
@@ -324,7 +325,8 @@ public sealed partial class ManagerWindow : Window
         SettingsNavPanel.Visibility = Visibility.Collapsed; OverviewNavPanel.Visibility = Visibility.Visible;
         OverviewPanel.Visibility = Visibility.Collapsed; GroupList.Visibility = Visibility.Visible;
         AddGroupButton.Visibility = Visibility.Visible; SearchBox.Visibility = Visibility.Visible;
-        SearchFilterCombo.Visibility = Visibility.Visible; CreateItemButton.Visibility = Visibility.Visible;
+        SearchFilterCombo.Visibility = Visibility.Visible;
+        CreateItemButton.Visibility = todoMode ? Visibility.Collapsed : Visibility.Visible;
         _todoMode = todoMode;
         NoteModeButton.IsChecked = !todoMode;
         TodoModeButton.IsChecked = todoMode;
@@ -334,7 +336,6 @@ public sealed partial class ManagerWindow : Window
         if (SearchFilterCombo.SelectedItem is not SearchFilterOption { Filter: SearchFilter.CurrentView })
             SearchFilterCombo.SelectedIndex = 0;
         if (todoMode) SetNoteMultiSelect(false); else SetTodoMultiSelect(false);
-        CreateItemButton.Content = todoMode ? "+ 新建待办" : "+ 新建便签";
         AddGroupButton.Content = todoMode ? "+ 待办分组" : "+ 新建分组";
         SearchBox.ToolTip = todoMode ? "搜索待办标题" : "搜索标题或正文";
         if (todoMode && _snapshot.TodoGroups.Count == 0)
@@ -495,7 +496,18 @@ public sealed partial class ManagerWindow : Window
         }
     }
 
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Escape) { if (_noteMultiSelect) SetNoteMultiSelect(false); if (_todoMultiSelect) SetTodoMultiSelect(false); } }
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        if (CreateTodoButton.TryCloseMenu())
+        {
+            e.Handled = true;
+            return;
+        }
+
+        if (_noteMultiSelect) SetNoteMultiSelect(false);
+        if (_todoMultiSelect) SetTodoMultiSelect(false);
+    }
 
     private void ToggleNoteMultiSelect_Click(object sender, RoutedEventArgs e) =>
         SetNoteMultiSelect(!_noteMultiSelect);
@@ -536,12 +548,6 @@ public sealed partial class ManagerWindow : Window
 
     private void CreateItem_Click(object sender, RoutedEventArgs e)
     {
-        if (_todoMode)
-        {
-            CreateTodoInSelectedGroup();
-            return;
-        }
-
         var note = _createNote();
         if (GroupList.SelectedItem is GroupFilter { Id: { } noteGroupId })
         {
@@ -551,17 +557,10 @@ public sealed partial class ManagerWindow : Window
         RefreshAll();
     }
 
-    private void CreateTodoInSelectedGroup()
+    private void CreateTodoInSelectedGroup(TodoCreationKind kind)
     {
         if (GroupList.SelectedItem is not GroupFilter { Id: { } groupId }) return;
-        var title = PromptForName("\u65b0\u5efa\u5f85\u529e", "\u5f85\u529e\u4e8b\u9879", string.Empty);
-        if (title is null) return;
-        _snapshot.TodoItems.Add(new TodoItem
-        {
-            GroupId = groupId,
-            Title = title,
-            SortOrder = _snapshot.TodoItems.Count(item => item.GroupId == groupId && item.ParentId is null)
-        });
+        if (!TodoCreation.TryAdd(this, _snapshot, groupId, kind, _changed)) return;
         _changed();
         ApplyTodoFilter();
     }
@@ -812,9 +811,7 @@ public sealed partial class ManagerWindow : Window
     private void SetTodoReminder_Click(object sender, RoutedEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is not TodoRow row ||
-            !TryPromptForReminder("设置待办提醒", row.Item.ReminderAt, row.Item.ReminderLevel,
-                true, out var due, out var level)) return;
-        if (due is { } value) TodoPlanner.Schedule(row.Item, value, level); else TodoPlanner.ClearReminder(row.Item);
+            !TodoCreation.EditReminder(this, _snapshot.Settings, row.Item, _changed)) return;
         _changed();
         ApplyTodoFilter();
     }

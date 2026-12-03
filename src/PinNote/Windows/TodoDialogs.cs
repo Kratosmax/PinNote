@@ -45,56 +45,164 @@ internal static class TodoDialogs
         string title,
         DateTimeOffset? initial,
         ReminderLevel initialLevel,
-        bool allowClear)
+        bool allowClear,
+        TodoCreationKind kind = TodoCreationKind.Todo,
+        AppSettings? settings = null,
+        Action? onPresetsChanged = null) =>
+        ShowReminderDialog(owner, title, initial, initialLevel, allowClear, kind, settings, onPresetsChanged);
+
+    public static (string Title, DateTimeOffset Due, ReminderLevel Level)? PromptForNewReminder(
+        Window owner,
+        TodoCreationKind kind,
+        AppSettings settings,
+        string initialTitle = "",
+        Action? onPresetsChanged = null)
     {
-        var value = initial?.LocalDateTime ?? DateTime.Now.AddHours(1);
-        var dialog = Create(owner, title, 560, 390);
-        var panel = CreatePanel();
-        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(62) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(44) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(100) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
-        panel.Children.Add(new TextBlock { Text = "提醒时间（精确到秒）", FontWeight = FontWeights.SemiBold });
-
-        var fields = new Grid { Margin = new Thickness(0, 12, 0, 10) };
-        fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        for (var index = 0; index < 3; index++) fields.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(88) });
-        var date = new DatePicker { SelectedDate = value.Date, Height = 36, VerticalContentAlignment = VerticalAlignment.Center };
-        date.SetResourceReference(DatePicker.CalendarStyleProperty, "LargeCalendarStyle");
-        fields.Children.Add(date);
-        var hour = TimeCombo(value.Hour, 24);
-        var minute = TimeCombo(value.Minute, 60);
-        var second = TimeCombo(value.Second, 60);
-        AddTimeField(fields, hour, 1, "时");
-        AddTimeField(fields, minute, 2, "分");
-        AddTimeField(fields, second, 3, "秒");
-        Grid.SetRow(fields, 1);
-        panel.Children.Add(fields);
-
-        var quickActions = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-        foreach (var (preset, label) in ReminderPresets())
+        var name = kind switch
         {
-            var button = StyledQuickButton(label, preset);
-            button.Click += (_, _) => ApplyReminderPreset(preset, date, hour, minute, second, quickActions);
-            quickActions.Children.Add(button);
+            TodoCreationKind.Countdown => "倒计时",
+            TodoCreationKind.Alarm => "闹钟",
+            _ => "待办"
+        };
+        var titleInput = new TextBox
+        {
+            Text = initialTitle,
+            Height = 34,
+            Padding = new Thickness(9, 0, 9, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 6, 0, 12)
+        };
+        var selection = ShowReminderDialog(owner, $"新建{name}", null, ReminderLevel.Normal,
+            allowClear: false, kind: kind, settings: settings, onPresetsChanged: onPresetsChanged, titleInput: titleInput);
+        return selection is { Due: { } due } reminder
+            ? (string.IsNullOrWhiteSpace(titleInput.Text) ? name : titleInput.Text.Trim(), due, reminder.Level)
+            : null;
+    }
+
+    private static TodoReminderSelection? ShowReminderDialog(
+        Window owner,
+        string title,
+        DateTimeOffset? initial,
+        ReminderLevel initialLevel,
+        bool allowClear,
+        TodoCreationKind kind,
+        AppSettings? settings,
+        Action? onPresetsChanged,
+        TextBox? titleInput = null)
+    {
+        var now = DateTime.Now;
+        var value = initial?.LocalDateTime ?? (kind switch
+        {
+            TodoCreationKind.Countdown => now.AddMinutes(1),
+            TodoCreationKind.Alarm => now,
+            _ => now.AddHours(1)
+        });
+        var countdown = kind == TodoCreationKind.Countdown;
+        var timed = countdown || kind == TodoCreationKind.Alarm;
+        var level = initial is null && timed ? ReminderLevel.Strong : initialLevel;
+        var dialog = Create(owner, title, 560, 390);
+        dialog.SizeToContent = SizeToContent.Height;
+        var panel = new StackPanel { Margin = new Thickness(22, 20, 22, 18) };
+        if (titleInput is not null)
+        {
+            var titleLabel = new Label { Content = "标题（可选）", Target = titleInput, Padding = new Thickness(0) };
+            panel.Children.Add(titleLabel);
+            panel.Children.Add(titleInput);
+            dialog.Loaded += (_, _) => { titleInput.Focus(); titleInput.SelectAll(); };
         }
-        Grid.SetRow(quickActions, 2);
+
+        panel.Children.Add(new TextBlock { Text = "提醒时间（精确到秒）", FontWeight = FontWeights.SemiBold });
+        var editor = new ReminderTimeEditor(value) { Margin = new Thickness(0, 12, 0, 10) };
+        panel.Children.Add(editor);
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 20, Margin = new Thickness(0, 0, 0, 6) };
+        error.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
+        editor.ValueChanged += (_, _) => error.Text = string.Empty;
+        var quickActions = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) };
         panel.Children.Add(quickActions);
 
-        var levelLabel = new TextBlock { Text = "提醒强度", VerticalAlignment = VerticalAlignment.Center };
+        void AddDuration(TimeSpan duration)
+        {
+            error.Text = editor.Add(duration) ? string.Empty : "请检查提醒时间或缩短要增加的时长。";
+        }
+
+        if (countdown)
+        {
+            AddQuickAction(quickActions, "当前时间", () =>
+            {
+                editor.SetValue(DateTime.Now);
+                error.Text = string.Empty;
+            });
+            AddQuickAction(quickActions, "+4分钟", () => AddDuration(TimeSpan.FromMinutes(4)));
+            AddQuickAction(quickActions, "+9分钟", () => AddDuration(TimeSpan.FromMinutes(9)));
+        }
+        else if (timed)
+        {
+            AddQuickAction(quickActions, "+10分钟", () => AddDuration(TimeSpan.FromMinutes(10)));
+            AddQuickAction(quickActions, "+30分钟", () => AddDuration(TimeSpan.FromMinutes(30)));
+            AddQuickAction(quickActions, "+1小时", () => AddDuration(TimeSpan.FromHours(1)));
+        }
+        else
+        {
+            foreach (var (preset, label) in ReminderPresets())
+            {
+                var button = AddQuickAction(quickActions, label, () =>
+                {
+                    editor.SetValue(SnoozePlanner.GetDue(preset, DateTimeOffset.Now).LocalDateTime);
+                    error.Text = string.Empty;
+                });
+                button.ToolTip = "计算快捷时间";
+                button.ToolTipOpening += (_, _) =>
+                    button.ToolTip = $"设置为 {SnoozePlanner.GetDue(preset, DateTimeOffset.Now).LocalDateTime:yyyy-MM-dd HH:mm:ss}";
+            }
+        }
+
+        if (timed && settings is not null)
+        {
+            var presets = ((countdown ? settings.CountdownDurationPresetsSeconds : settings.AlarmDurationPresetsSeconds) ?? [])
+                .Where(seconds => seconds > 0).Take(AppSettings.MaxReminderDurationPresets).ToList();
+            var customActions = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) };
+            panel.Children.Add(customActions);
+
+            Button RefreshDurationActions()
+            {
+                customActions.Children.Clear();
+                foreach (var seconds in presets)
+                {
+                    var duration = TimeSpan.FromSeconds(seconds);
+                    AddQuickAction(customActions, FormatDuration(duration, countdown), () => AddDuration(duration));
+                }
+                var manage = AddQuickAction(customActions, "管理快捷时长", () =>
+                {
+                    var edited = PromptForDurationPresets(dialog, countdown, presets);
+                    if (edited is null || edited.SequenceEqual(presets))
+                        return;
+
+                    presets = edited;
+                    if (countdown)
+                        settings.CountdownDurationPresetsSeconds = edited;
+                    else
+                        settings.AlarmDurationPresetsSeconds = edited;
+                    RefreshDurationActions().Focus();
+                    onPresetsChanged?.Invoke();
+                });
+                manage.ToolTip = "添加、编辑或删除自定义时长";
+                return manage;
+            }
+
+            RefreshDurationActions();
+        }
+
+        panel.Children.Add(error);
+        var levelLabel = new TextBlock { Text = "提醒强度", Margin = new Thickness(0, 0, 0, 4) };
         levelLabel.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-        Grid.SetRow(levelLabel, 3);
         panel.Children.Add(levelLabel);
-        var levels = new UniformGrid { Columns = 2, Rows = 2, Margin = new Thickness(0, 0, 0, 8) };
-        var weak = LevelButton("弱提醒", "窗口边框柔和呼吸数秒，不发送系统通知。", initialLevel == ReminderLevel.Weak);
-        var normal = LevelButton("普通提醒", "窗口边框闪动，不弹出新的提醒窗口。", initialLevel == ReminderLevel.Normal);
-        var strong = LevelButton("强提醒", "打开置顶提醒窗口，但不抢夺键盘焦点。", initialLevel == ReminderLevel.Strong);
-        var ultra = LevelButton("超强提醒", "打开置顶大提醒并持续闪动，直到处理。", initialLevel == ReminderLevel.Ultra);
+        var levels = new UniformGrid { Columns = 2, Rows = 2, Margin = new Thickness(0, 0, 0, 12) };
+        var weak = LevelButton("弱提醒", "窗口边框柔和呼吸数秒，不发送系统通知。", level == ReminderLevel.Weak);
+        var normal = LevelButton("普通提醒", "窗口边框闪动，不弹出新的提醒窗口。", level == ReminderLevel.Normal);
+        var strong = LevelButton("强提醒", "打开置顶提醒窗口，但不抢夺键盘焦点。", level == ReminderLevel.Strong);
+        var ultra = LevelButton("超强提醒", "打开置顶大提醒并持续闪动，直到处理。", level == ReminderLevel.Ultra);
         weak.GroupName = normal.GroupName = strong.GroupName = ultra.GroupName = $"TodoLevel{Guid.NewGuid():N}";
         levels.Children.Add(weak); levels.Children.Add(normal); levels.Children.Add(strong); levels.Children.Add(ultra);
-        Grid.SetRow(levels, 4);
         panel.Children.Add(levels);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
@@ -108,17 +216,29 @@ internal static class TodoDialogs
         var accept = StyledButton("确定", true); accept.IsDefault = true; accept.Margin = new Thickness(8, 0, 0, 0);
         accept.Click += (_, _) =>
         {
-            if (date.SelectedDate is not { } selectedDate || !TryPart(hour.Text, 23, out var h) ||
-                !TryPart(minute.Text, 59, out var m) || !TryPart(second.Text, 59, out var s))
+            if (!editor.TryGetValue(out var selected))
             {
+                error.Text = "请输入有效的日期和时间。";
                 return;
             }
-            var level = weak.IsChecked == true ? ReminderLevel.Weak : strong.IsChecked == true ? ReminderLevel.Strong : ultra.IsChecked == true ? ReminderLevel.Ultra : ReminderLevel.Normal;
-            dialog.Tag = new TodoReminderSelection(new DateTimeOffset(new DateTime(selectedDate.Year, selectedDate.Month, selectedDate.Day, h, m, s, DateTimeKind.Local)), level);
+            DateTimeOffset due;
+            try
+            {
+                due = new DateTimeOffset(DateTime.SpecifyKind(selected, DateTimeKind.Local));
+            }
+            catch (ArgumentException)
+            {
+                error.Text = "提醒时间超出可用范围。";
+                return;
+            }
+            var selectedLevel = weak.IsChecked == true ? ReminderLevel.Weak
+                : strong.IsChecked == true ? ReminderLevel.Strong
+                : ultra.IsChecked == true ? ReminderLevel.Ultra
+                : ReminderLevel.Normal;
+            dialog.Tag = new TodoReminderSelection(due, selectedLevel);
             dialog.DialogResult = true;
         };
         buttons.Children.Add(cancel); buttons.Children.Add(accept);
-        Grid.SetRow(buttons, 5);
         panel.Children.Add(buttons);
         SetContent(dialog, panel);
         return dialog.ShowDialog() == true && dialog.Tag is TodoReminderSelection selection ? selection : null;
@@ -222,58 +342,130 @@ internal static class TodoDialogs
         (SnoozePreset.TomorrowEvening, "明晚")
     ];
 
-    private static Button StyledQuickButton(string text, SnoozePreset preset)
+    private static Button AddQuickAction(Panel actions, string text, Action apply)
     {
         var button = StyledButton(text, false);
         button.MinWidth = 84;
-        button.Margin = new Thickness(0, 0, 6, 0);
-        button.ToolTip = "计算快捷时间";
-        button.ToolTipOpening += (_, _) => button.ToolTip = $"设置为 {SnoozePlanner.GetDue(preset, DateTimeOffset.Now).LocalDateTime:yyyy-MM-dd HH:mm:ss}";
+        button.Margin = new Thickness(0, 0, 6, 6);
+        button.Click += (_, _) => apply();
+        actions.Children.Add(button);
         return button;
     }
 
-    private static void ApplyReminderPreset(
-        SnoozePreset preset,
-        DatePicker date,
-        ComboBox hour,
-        ComboBox minute,
-        ComboBox second,
-        Panel quickActions)
+    private static string FormatDuration(TimeSpan duration, bool countdown)
     {
-        var due = SnoozePlanner.GetDue(preset, DateTimeOffset.Now).LocalDateTime;
-        date.SelectedDate = due.Date;
-        hour.Text = due.Hour.ToString("00");
-        minute.Text = due.Minute.ToString("00");
-        second.Text = due.Second.ToString("00");
-        foreach (var button in quickActions.Children.OfType<Button>())
-        {
-            if (button.ToolTip is string) button.ToolTip = null;
-        }
+        var parts = new List<string>(3);
+        var minutes = countdown ? (int)duration.TotalMinutes : duration.Minutes;
+        if (!countdown && duration.TotalHours >= 1)
+            parts.Add($"{(int)duration.TotalHours}小时");
+        if (minutes > 0)
+            parts.Add($"{minutes}分钟");
+        if (duration.Seconds > 0)
+            parts.Add($"{duration.Seconds}秒");
+        return "+" + string.Concat(parts);
     }
 
-    private static ComboBox TimeCombo(int selected, int count) => new()
+    private static List<int>? PromptForDurationPresets(Window owner, bool countdown, IReadOnlyList<int> presets)
     {
-        IsEditable = true,
-        Text = selected.ToString("00"),
-        ItemsSource = Enumerable.Range(0, count).Select(value => value.ToString("00")),
-        Height = 36,
-        Padding = new Thickness(8, 0, 2, 0),
-        HorizontalContentAlignment = HorizontalAlignment.Left,
-        VerticalContentAlignment = VerticalAlignment.Center
-    };
+        var dialog = Create(owner, countdown ? "倒计时快捷时长" : "闹钟快捷时长", 460, 320);
+        dialog.SizeToContent = SizeToContent.Height;
+        var panel = CreatePanel();
+        var units = countdown ? new[] { "分钟", "秒" } : new[] { "小时", "分钟", "秒" };
+        foreach (var unit in units)
+        {
+            panel.ColumnDefinitions.Add(new ColumnDefinition());
+            var heading = new TextBlock { Text = unit, Margin = new Thickness(0, 0, 8, 4) };
+            heading.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+            Grid.SetColumn(heading, panel.ColumnDefinitions.Count - 1);
+            panel.Children.Add(heading);
+        }
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-    private static void AddTimeField(Grid fields, ComboBox combo, int column, string suffix)
-    {
-        var grid = new Grid { Margin = new Thickness(6, 0, 0, 0) };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(combo, 0);
-        grid.Children.Add(combo);
-        var label = new TextBlock { Text = suffix, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5, 0, 4, 0), IsHitTestVisible = false };
-        Grid.SetColumn(label, 1);
-        grid.Children.Add(label);
-        Grid.SetColumn(grid, column);
-        fields.Children.Add(grid);
+        var fields = new List<TextBox[]>();
+        for (var index = 0; index < AppSettings.MaxReminderDurationPresets; index++)
+        {
+            var row = panel.RowDefinitions.Count;
+            panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var seconds = index < presets.Count ? presets[index] : 0;
+            int[] parts = countdown ? [seconds / 60, seconds % 60] : [seconds / 3600, seconds / 60 % 60, seconds % 60];
+            var inputs = new TextBox[units.Length];
+            for (var column = 0; column < units.Length; column++)
+            {
+                var input = new TextBox
+                {
+                    Text = seconds == 0 ? string.Empty : parts[column].ToString(),
+                    Height = 34,
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Margin = new Thickness(0, 0, 8, 6)
+                };
+                System.Windows.Automation.AutomationProperties.SetName(input, $"时长 {row}，{units[column]}");
+                Grid.SetRow(input, row);
+                Grid.SetColumn(input, column);
+                panel.Children.Add(input);
+                inputs[column] = input;
+            }
+            fields.Add(inputs);
+
+            var delete = StyledButton("删除", false);
+            delete.Margin = new Thickness(0, 0, 0, 6);
+            delete.Click += (_, _) =>
+            {
+                foreach (var input in inputs)
+                    input.Clear();
+                inputs[0].Focus();
+            };
+            Grid.SetRow(delete, row);
+            Grid.SetColumn(delete, units.Length);
+            panel.Children.Add(delete);
+        }
+
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 20, Margin = new Thickness(0, 2, 0, 4) };
+        error.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
+        Grid.SetRow(error, panel.RowDefinitions.Count);
+        Grid.SetColumnSpan(error, panel.ColumnDefinitions.Count);
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        panel.Children.Add(error);
+
+        List<int>? result = null;
+        var buttons = ButtonRow(dialog, () =>
+        {
+            var next = new List<int>();
+            foreach (var inputs in fields)
+            {
+                if (inputs.All(input => string.IsNullOrWhiteSpace(input.Text)))
+                    continue;
+
+                long seconds = 0;
+                for (var column = 0; column < inputs.Length; column++)
+                {
+                    var input = inputs[column];
+                    var max = column == 0 ? int.MaxValue : 59;
+                    if (!TryPart(input.Text, max, out var part))
+                    {
+                        error.Text = $"请输入有效的{units[column]}。";
+                        input.Focus();
+                        return false;
+                    }
+                    seconds = seconds * 60 + part;
+                }
+                if (seconds is <= 0 or > int.MaxValue)
+                {
+                    error.Text = seconds <= 0 ? "快捷时长须大于 0 秒。" : "快捷时长超出可用范围。";
+                    inputs[0].Focus();
+                    return false;
+                }
+                next.Add((int)seconds);
+            }
+            result = next;
+            return true;
+        }, panel.RowDefinitions.Count, acceptText: "保存");
+        Grid.SetColumnSpan(buttons, panel.ColumnDefinitions.Count);
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        panel.Children.Add(buttons);
+        SetContent(dialog, panel);
+        return dialog.ShowDialog() == true ? result : null;
     }
     private static RadioButton LevelButton(string text, string toolTip, bool selected)
     {
@@ -291,5 +483,6 @@ internal static class TodoDialogs
         return button;
     }
 
-    private static bool TryPart(string text, int max, out int value) => int.TryParse(text, out value) && value >= 0 && value <= max;
+    private static bool TryPart(string text, int max, out int value) =>
+        int.TryParse(string.IsNullOrWhiteSpace(text) ? "0" : text, out value) && value >= 0 && value <= max;
 }

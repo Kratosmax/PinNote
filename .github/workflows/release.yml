@@ -14,6 +14,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
@@ -44,11 +46,13 @@ jobs:
               --channel portable-framework-dependent `
               --manifest "$root/update.json" `
               --package "$root/PinNote-$version-Lite-Portable.zip"
+            if ($LASTEXITCODE -ne 0) { throw "Lite package verification failed." }
             dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
               --configuration Release --no-build -- verify `
               --channel portable-self-contained `
               --manifest "$root/update-full.json" `
               --package "$root/PinNote-$version-Full-Portable.zip"
+            if ($LASTEXITCODE -ne 0) { throw "Full package verification failed." }
           }
           finally {
             Remove-Item -LiteralPath $keyPath -Force -ErrorAction SilentlyContinue
@@ -62,6 +66,10 @@ jobs:
           [xml]$props = Get-Content -Raw Directory.Build.props
           $version = [string]$props.Project.PropertyGroup.Version
           $root = "temp/release/v$version"
+          $tagSubject = git for-each-ref --format='%(contents:subject)' "refs/tags/v$version"
+          if ($LASTEXITCODE -ne 0) { throw "Could not read the release tag." }
+          $releaseFlags = @('--verify-tag')
+          if (([string]$tagSubject).EndsWith(' [draft]', [StringComparison]::Ordinal)) { $releaseFlags += '--draft' }
           gh release create "v$version" `
             "$root/PinNote-$version-Full-Setup.exe" `
             "$root/PinNote-$version-Lite-Setup.exe" `
@@ -73,4 +81,4 @@ jobs:
             "$root/SHA256SUMS.txt" `
             --title "PinNote $version" `
             --notes-file RELEASE_NOTES_CURRENT.md `
-            --verify-tag
+            @releaseFlags

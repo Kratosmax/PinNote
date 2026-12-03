@@ -19,6 +19,7 @@ public sealed partial class NoteWindow : Window
     private readonly NoteDocument _note;
     private readonly Func<bool> _materialEnabled;
     private readonly Func<IReadOnlyList<string>> _favoriteTextColors;
+    private readonly ReminderTimeEditor _reminderTimeEditor;
     private bool _initializing = true;
     private bool _suppressSelectionAnimation;
     private bool _allowClose;
@@ -37,9 +38,9 @@ public sealed partial class NoteWindow : Window
             ShowInTaskbar = true;
         }
 
-        ReminderHour.ItemsSource = Enumerable.Range(0, 24).Select(value => value.ToString("00")).ToArray();
-        ReminderMinute.ItemsSource = Enumerable.Range(0, 60).Select(value => value.ToString("00")).ToArray();
-        ReminderSecond.ItemsSource = Enumerable.Range(0, 60).Select(value => value.ToString("00")).ToArray();
+        _reminderTimeEditor = new ReminderTimeEditor(DateTime.Now);
+        _reminderTimeEditor.ValueChanged += TimeSelection_Changed;
+        TimePickerSurface.Child = _reminderTimeEditor;
         LoadFromModel();
         RefreshFavoriteTextColors();
         _initializing = false;
@@ -111,11 +112,7 @@ public sealed partial class NoteWindow : Window
         _suppressSelectionAnimation = true;
         try
         {
-            var due = _note.ReminderAt?.LocalDateTime ?? TrimMilliseconds(DateTime.Now.AddHours(1));
-            ReminderDate.SelectedDate = due.Date;
-            ReminderHour.Text = due.Hour.ToString("00");
-            ReminderMinute.Text = due.Minute.ToString("00");
-            ReminderSecond.Text = due.Second.ToString("00");
+            _reminderTimeEditor.SetValue(_note.ReminderAt?.LocalDateTime ?? DateTime.Now.AddHours(1));
             LevelWeak.IsChecked = _note.ReminderLevel == ReminderLevel.Weak;
             LevelNormal.IsChecked = _note.ReminderLevel == ReminderLevel.Normal;
             LevelStrong.IsChecked = _note.ReminderLevel == ReminderLevel.Strong;
@@ -358,21 +355,25 @@ public sealed partial class NoteWindow : Window
 
     private void SetReminder_Click(object sender, RoutedEventArgs e)
     {
-        if (ReminderDate.SelectedDate is not { } date ||
-            !TryParseTimePart(ReminderHour.Text, 23, out var hour) ||
-            !TryParseTimePart(ReminderMinute.Text, 59, out var minute) ||
-            !TryParseTimePart(ReminderSecond.Text, 59, out var second))
+        if (!_reminderTimeEditor.TryGetValue(out var local))
         {
             MessageBox.Show(this, "请输入有效的日期以及 00-23 时、00-59 分、00-59 秒。", "时间无效",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        var local = date.Date
-            .AddHours(hour)
-            .AddMinutes(minute)
-            .AddSeconds(second);
-        ReminderStateMachine.Schedule(_note, new DateTimeOffset(local), SelectedReminderLevel());
+        DateTimeOffset due;
+        try
+        {
+            due = new DateTimeOffset(local);
+        }
+        catch (ArgumentException)
+        {
+            MessageBox.Show(this, "提醒时间超出可用范围。", "时间无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        ReminderStateMachine.Schedule(_note, due, SelectedReminderLevel());
         ReminderPanel.Visibility = Visibility.Collapsed;
         RefreshReminderStatus();
         ReminderChanged?.Invoke(this);
@@ -390,10 +391,7 @@ public sealed partial class NoteWindow : Window
         _suppressSelectionAnimation = true;
         try
         {
-            ReminderDate.SelectedDate = due.LocalDateTime.Date;
-            ReminderHour.Text = due.LocalDateTime.Hour.ToString("00");
-            ReminderMinute.Text = due.LocalDateTime.Minute.ToString("00");
-            ReminderSecond.Text = due.LocalDateTime.Second.ToString("00");
+            _reminderTimeEditor.SetValue(due.LocalDateTime);
         }
         finally
         {
@@ -645,7 +643,7 @@ public sealed partial class NoteWindow : Window
         }
     }
 
-    private void TimeSelection_Changed(object sender, RoutedEventArgs e)
+    private void TimeSelection_Changed(object? sender, EventArgs e)
     {
         if (_initializing || _suppressSelectionAnimation || TimePickerSurface is null)
         {
@@ -703,9 +701,8 @@ public sealed partial class NoteWindow : Window
         _suppressSelectionAnimation = true;
         try
         {
-            ReminderHour.SelectedItem = "14";
-            ReminderMinute.SelectedItem = "37";
-            ReminderSecond.SelectedItem = "42";
+            var date = _reminderTimeEditor.TryGetValue(out var value) ? value.Date : DateTime.Today;
+            _reminderTimeEditor.SetValue(date.AddHours(14).AddMinutes(37).AddSeconds(42));
             LevelStrong.IsChecked = true;
         }
         finally
@@ -740,12 +737,6 @@ public sealed partial class NoteWindow : Window
         ReminderLevel.Ultra => "超强提醒",
         _ => "提醒"
     };
-
-    private static DateTime TrimMilliseconds(DateTime value) =>
-        new(value.Year, value.Month, value.Day, value.Hour, value.Minute, value.Second, value.Kind);
-
-    private static bool TryParseTimePart(string text, int maximum, out int value) =>
-        int.TryParse(text.Trim(), out value) && value >= 0 && value <= maximum;
 
     private sealed class Win32DialogOwner(nint handle) : System.Windows.Forms.IWin32Window
     {

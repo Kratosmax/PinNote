@@ -739,6 +739,8 @@ static async Task TestStore()
         snapshot.Settings.ManagerHotkeyEnabled = false;
         snapshot.Settings.AutoCompleteParentTodo = true;
         snapshot.Settings.RememberFavoriteTextColor("#6B5BD2");
+        snapshot.Settings.CountdownDurationPresetsSeconds = [0, 15, 60, 90, 120, 180, 240];
+        snapshot.Settings.AlarmDurationPresetsSeconds = [3661];
         snapshot.Notes[0].GroupId = snapshot.Groups[0].Id;
         snapshot.TodoGroups.Add(new TodoGroup
         {
@@ -754,9 +756,26 @@ static async Task TestStore()
         {
             GroupId = snapshot.TodoGroups[0].Id,
             Title = "验证安装包",
+            Kind = TodoCreationKind.Alarm,
             ReminderAt = new DateTimeOffset(2026, 8, 21, 10, 20, 30, TimeSpan.FromHours(8)),
             ReminderLevel = ReminderLevel.Ultra
         });
+
+        var clone = snapshot.Clone();
+        clone.Settings.AlarmDurationPresetsSeconds.Add(7200);
+        Assert(snapshot.Settings.AlarmDurationPresetsSeconds.SequenceEqual([3661]), "Duration preset clones should be independent.");
+        Assert(ItemLifecycle.DuplicateTodoTree(clone.TodoItems, clone.TodoItems[0]).Single().Kind == TodoCreationKind.Alarm,
+            "Duplicating a timed todo should preserve its creation kind.");
+
+        var legacyPath = Path.Combine(directory, "legacy.json");
+        await File.WriteAllTextAsync(legacyPath, """
+            { "TodoGroups": [{ "Id": "11111111-1111-1111-1111-111111111111" }],
+              "TodoItems": [{ "GroupId": "11111111-1111-1111-1111-111111111111" }], "Settings": {} }
+            """);
+        var legacy = await new JsonNoteStore(legacyPath).LoadAsync();
+        Assert(legacy.TodoItems.Single().Kind == TodoCreationKind.Todo &&
+               legacy.Settings.CountdownDurationPresetsSeconds.Count == 0 && legacy.Settings.AlarmDurationPresetsSeconds.Count == 0,
+            "Existing data without creation kinds or presets should load as ordinary todos with empty presets.");
 
         await store.SaveAsync(snapshot);
         var loaded = await store.LoadAsync();
@@ -770,8 +789,12 @@ static async Task TestStore()
             "Shortcut settings should round-trip.");
         Assert(loaded.Settings.FavoriteTextColors.SequenceEqual(["#6B5BD2"]),
             "Favorite text colors should round-trip.");
+        Assert(loaded.Settings.CountdownDurationPresetsSeconds.SequenceEqual([15, 60, 90, 120, 180]) &&
+               loaded.Settings.AlarmDurationPresetsSeconds.SequenceEqual([3661]),
+            "Duration presets should round-trip in order, capped independently to five positive values.");
         Assert(loaded.TodoGroups.Count == 1 && loaded.TodoItems.Count == 1 &&
                loaded.TodoItems[0].GroupId == loaded.TodoGroups[0].Id &&
+               loaded.TodoItems[0].Kind == TodoCreationKind.Alarm &&
                loaded.TodoItems[0].ReminderAt?.Second == 30 &&
                loaded.TodoItems[0].ReminderLevel == ReminderLevel.Ultra &&
                loaded.TodoGroups[0].Left == 410 &&

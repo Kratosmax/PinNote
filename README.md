@@ -2,16 +2,15 @@
 
 PinNote 是一款面向 Windows 10 / Windows 11 的轻量桌面便签工具。它使用 WPF 和 .NET 8 构建，支持桌面便签、全局置顶、分级提醒、统一管理和全局快捷键，数据默认只保存在本机。
 
-当前版本：`1.0.1`
+当前版本：`1.1.0`
 
-> **0.6.0 升级提示：** `0.6.0` 的自动更新会在启动新版更新器之前被临时 ZIP 文件锁阻断，因此无法自动安装后续版本。请从 [最新 Release](https://github.com/Kratosmax/PinNote/releases/latest) 手动下载并安装一次 `1.0.1`；便签和设置保存在 `%LOCALAPPDATA%\PinNote`，不会因覆盖安装或替换便携包而删除。升级后，后续自动更新恢复正常。
+> **0.6.0 升级提示**　`0.6.0` 的自动更新会在启动新版更新器前被临时 ZIP 文件锁阻断。请手动下载并安装一次当前版本。升级会保留 `%LOCALAPPDATA%\PinNote` 中的便签和设置，后续可继续使用自动更新。 [最新 Release](https://github.com/Kratosmax/PinNote/releases/latest)
 
-## 1.0.1 提醒修复与快捷时间
+## 1.1.0 待办、倒计时和闹钟
 
-- PinNote 进入正式稳定版本，完整提供桌面便签、层级待办、分级提醒、统一管理、回收站和安全自动更新。
-- 默认快捷键为 `Ctrl+Alt+N` 新建便签、`Ctrl+Alt+T` 新建待办、`Ctrl+Alt+G` 打开管理页面。
-- 三个快捷键独立注册；某一项重复或被其他程序占用时，仅取消该项勾选，其他快捷键继续生效。
-- 从旧版本升级会保留便签、待办和用户设置，并把历史默认管理快捷键迁移到 `Ctrl+Alt+G`；用户自定义快捷键保持不变。
+- 悬停或点击待办页底部的「添加」，可新建待办、倒计时或闹钟。
+- 倒计时和闹钟默认强提醒，各可保存 5 个可累加的快捷时长。
+- 便签和待办的日期时间编辑支持直接输入时分秒、逐单位增减和跨日进退。
 
 ## 下载选择
 
@@ -196,7 +195,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 产物目录：
 
 ```text
-temp/release/v1.0.1/
+temp/release/v1.1.0/
 ```
 
 独立复核真实 ZIP 和签名清单：
@@ -205,21 +204,21 @@ temp/release/v1.0.1/
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-framework-dependent `
-  --manifest temp/release/v1.0.1/update.json `
-  --package temp/release/v1.0.1/PinNote-1.0.1-Lite-Portable.zip
+  --manifest temp/release/v1.1.0/update.json `
+  --package temp/release/v1.1.0/PinNote-1.1.0-Lite-Portable.zip
 
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-self-contained `
-  --manifest temp/release/v1.0.1/update-full.json `
-  --package temp/release/v1.0.1/PinNote-1.0.1-Full-Portable.zip
+  --manifest temp/release/v1.1.0/update-full.json `
+  --package temp/release/v1.1.0/PinNote-1.1.0-Full-Portable.zip
 ```
 
 ### GitHub 发布流程
 
 `.github/workflows/release.yml` 在推送 `v*.*.*` 标签时运行，并强制标签与 `Directory.Build.props` 的版本一致。仓库必须预先配置 Actions Secret `PINNOTE_UPDATE_SIGNING_KEY`，内容为与源码公钥匹配的 PEM 私钥。工作流只授予 `contents: write`，使用临时文件完成签名并在 `finally` 删除私钥。
 
-发布属于独立授权动作。确认候选包、版本和发布说明后，再创建并推送标签；不要覆盖已公开的同版本资产。GitHub Release 正文必须使用只含当前版本变更的 `RELEASE_NOTES_CURRENT.md`；历史 `RELEASE_NOTES.md` 只用于仓库内查阅，不得直接作为 Release 正文。
+推送标签后，工作流会发布全部签名资产。需要先验收云端签名包时，可以在附注标签说明末尾加 `[draft]`，让工作流生成草稿。GitHub Release 正文和客户端更新公告均使用只含当前版本变更的 `RELEASE_NOTES_CURRENT.md`。
 
 ## 项目结构
 
