@@ -2,15 +2,16 @@
 
 PinNote 是一款面向 Windows 10 / Windows 11 的轻量桌面便签工具。它使用 WPF 和 .NET 8 构建，支持桌面便签、全局置顶、分级提醒、统一管理和全局快捷键，数据默认只保存在本机。
 
-当前版本：`1.1.0`
+当前版本 `1.2.0`
 
 > **0.6.0 升级提示**　`0.6.0` 的自动更新会在启动新版更新器前被临时 ZIP 文件锁阻断。请手动下载并安装一次当前版本。升级会保留 `%LOCALAPPDATA%\PinNote` 中的便签和设置，后续可继续使用自动更新。 [最新 Release](https://github.com/Kratosmax/PinNote/releases/latest)
 
-## 1.1.0 待办、倒计时和闹钟
+## 1.2.0 今天、便签与待办工作区
 
-- 悬停或点击待办页底部的「添加」，可新建待办、倒计时或闹钟。
-- 倒计时和闹钟默认强提醒，各可保存 5 个可累加的快捷时长。
-- 便签和待办的日期时间编辑支持直接输入时分秒、逐单位增减和跨日进退。
+- 新增「今天」工作区，集中查看日期时间线、进行中的倒计时和置顶便签。
+- 桌面便签与待办分组小窗采用新的布局，标题栏可直接打开管理页。每条倒计时可显示剩余时长。
+- 倒计时支持暂停与继续。点击时间按钮可设置提醒，悬停可连续快捷延期，延期档位支持增删。
+- 便签和待办的时间选择器采用统一样式，支持直接输入时分秒和逐单位增减。
 
 ## 下载选择
 
@@ -114,7 +115,9 @@ GitHub URL 前缀服务会看到完整 GitHub 下载 URL。建议优先使用可
 
 ### 统一管理与回收站
 
-双击托盘图标，或使用管理页面快捷键，可以打开统一管理页面。在这里可以：
+双击托盘图标，或使用管理页面快捷键，可以打开统一管理页面。首次打开会进入「今天」，显示按日期浏览的待办时间线、当前倒计时和置顶便签。倒计时可以暂停、继续和顺延。暂停后退出软件，重新打开时仍可继续。
+
+顶部的「便签」「待办」「设置」可以切换到相应的管理页面。在这里可以：
 
 - 跨便签和待办搜索标题与正文，并按提醒、逾期和完成状态筛选。
 - 新建、打开、复制或删除便签与待办。
@@ -195,7 +198,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 产物目录：
 
 ```text
-temp/release/v1.1.0/
+temp/release/v1.2.0/
 ```
 
 独立复核真实 ZIP 和签名清单：
@@ -204,15 +207,21 @@ temp/release/v1.1.0/
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-framework-dependent `
-  --manifest temp/release/v1.1.0/update.json `
-  --package temp/release/v1.1.0/PinNote-1.1.0-Lite-Portable.zip
+  --manifest temp/release/v1.2.0/update.json `
+  --package temp/release/v1.2.0/PinNote-1.2.0-Lite-Portable.zip
 
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-self-contained `
-  --manifest temp/release/v1.1.0/update-full.json `
-  --package temp/release/v1.1.0/PinNote-1.1.0-Full-Portable.zip
+  --manifest temp/release/v1.2.0/update-full.json `
+  --package temp/release/v1.2.0/PinNote-1.2.0-Full-Portable.zip
 ```
+
+### 本地预览与正式包
+
+- 本地预览可在 `temp/` 中提供 `Launch-Preview.cmd`。它使用独立的 `preview-data`，并通过 `--manager` 打开管理页，在托盘受 Windows 完整性限制时也能进入界面。
+- 正式安装版由安装器和快捷方式直接启动 `PinNote.exe`。托盘沿用 Windows 通知区的注册流程，应用按 Windows 默认完整性规则运行。
+- Full 和 Lite 的 Setup 与 Portable ZIP 共用正式打包目录。发布脚本发现 `Launch-Preview.cmd` 或 `preview-data` 就会中止打包。见 [Build-Release.ps1](scripts/Build-Release.ps1)。
 
 ### GitHub 发布流程
 

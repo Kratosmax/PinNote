@@ -7,9 +7,14 @@ public sealed class AppSettings
     public const string DefaultManagerHotkey = "Ctrl+Alt+G";
     public const int MaxReminderDurationPresets = 5;
 
+    private static readonly int[] DefaultCountdownQuickDelays = [60, 180, 300];
+    private static readonly int[] DefaultAlarmQuickDelays = [180, 600, 1800];
+
     public bool StartWithWindows { get; set; }
 
     public bool EnableMaterial { get; set; } = true;
+
+    public bool ReduceMotion { get; set; }
 
     public bool AutoUpdateEnabled { get; set; } = true;
 
@@ -37,12 +42,17 @@ public sealed class AppSettings
 
     public List<int> AlarmDurationPresetsSeconds { get; set; } = [];
 
+    public List<int> CountdownQuickDelaySeconds { get; set; } = [.. DefaultCountdownQuickDelays];
+
+    public List<int> AlarmQuickDelaySeconds { get; set; } = [.. DefaultAlarmQuickDelays];
+
     public int RecycleBinRetentionDays { get; set; } = 30;
 
     public AppSettings Clone() => new()
     {
         StartWithWindows = StartWithWindows,
         EnableMaterial = EnableMaterial,
+        ReduceMotion = ReduceMotion,
         AutoUpdateEnabled = AutoUpdateEnabled,
         SkippedUpdateVersion = SkippedUpdateVersion,
         NewNoteHotkeyEnabled = NewNoteHotkeyEnabled,
@@ -56,6 +66,8 @@ public sealed class AppSettings
         AutoCompleteParentTodo = AutoCompleteParentTodo,
         CountdownDurationPresetsSeconds = CountdownDurationPresetsSeconds?.ToList() ?? [],
         AlarmDurationPresetsSeconds = AlarmDurationPresetsSeconds?.ToList() ?? [],
+        CountdownQuickDelaySeconds = GetQuickDelaySeconds(TodoCreationKind.Countdown),
+        AlarmQuickDelaySeconds = GetQuickDelaySeconds(TodoCreationKind.Alarm),
         RecycleBinRetentionDays = RecycleBinRetentionDays
     };
 
@@ -64,6 +76,7 @@ public sealed class AppSettings
         ArgumentNullException.ThrowIfNull(source);
         StartWithWindows = source.StartWithWindows;
         EnableMaterial = source.EnableMaterial;
+        ReduceMotion = source.ReduceMotion;
         AutoUpdateEnabled = source.AutoUpdateEnabled;
         SkippedUpdateVersion = source.SkippedUpdateVersion;
         NewNoteHotkeyEnabled = source.NewNoteHotkeyEnabled;
@@ -77,6 +90,8 @@ public sealed class AppSettings
         AutoCompleteParentTodo = source.AutoCompleteParentTodo;
         CountdownDurationPresetsSeconds = source.CountdownDurationPresetsSeconds?.ToList() ?? [];
         AlarmDurationPresetsSeconds = source.AlarmDurationPresetsSeconds?.ToList() ?? [];
+        CountdownQuickDelaySeconds = source.GetQuickDelaySeconds(TodoCreationKind.Countdown);
+        AlarmQuickDelaySeconds = source.GetQuickDelaySeconds(TodoCreationKind.Alarm);
         RecycleBinRetentionDays = source.RecycleBinRetentionDays;
     }
 
@@ -90,11 +105,24 @@ public sealed class AppSettings
         FavoriteTextColors = NormalizeFavoriteTextColors(FavoriteTextColors);
         CountdownDurationPresetsSeconds = NormalizeDurationPresets(CountdownDurationPresetsSeconds);
         AlarmDurationPresetsSeconds = NormalizeDurationPresets(AlarmDurationPresetsSeconds);
+        CountdownQuickDelaySeconds = GetQuickDelaySeconds(TodoCreationKind.Countdown);
+        AlarmQuickDelaySeconds = GetQuickDelaySeconds(TodoCreationKind.Alarm);
         RecycleBinRetentionDays = Math.Clamp(RecycleBinRetentionDays, 1, 3650);
     }
 
     private static List<int> NormalizeDurationPresets(IEnumerable<int>? seconds) =>
         (seconds ?? []).Where(value => value > 0).Take(MaxReminderDurationPresets).ToList();
+
+    public List<int> GetQuickDelaySeconds(TodoCreationKind kind)
+    {
+        var countdown = kind == TodoCreationKind.Countdown;
+        var defaults = countdown ? DefaultCountdownQuickDelays : DefaultAlarmQuickDelays;
+        var slots = countdown ? CountdownQuickDelaySeconds : AlarmQuickDelaySeconds;
+        return slots is null ? [.. defaults] : slots.Where(value => value > 0).ToList();
+    }
+
+    public static IReadOnlyList<int> GetDefaultQuickDelaySeconds(TodoCreationKind kind) =>
+        kind == TodoCreationKind.Countdown ? Array.AsReadOnly(DefaultCountdownQuickDelays) : Array.AsReadOnly(DefaultAlarmQuickDelays);
 
     public void MigrateLegacyDefaultHotkeys()
     {

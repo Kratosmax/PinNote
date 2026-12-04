@@ -20,6 +20,10 @@ public sealed class TodoItem
 
     public DateTimeOffset? ReminderAt { get; set; }
 
+    public long? CountdownDurationSeconds { get; set; }
+
+    public TimeSpan? CountdownPauseRemaining { get; set; }
+
     public ReminderLevel ReminderLevel { get; set; } = ReminderLevel.Normal;
 
     public ReminderState ReminderState { get; set; } = ReminderState.Scheduled;
@@ -42,6 +46,8 @@ public sealed class TodoItem
         IsCompleted = IsCompleted,
         CompletedAt = CompletedAt,
         ReminderAt = ReminderAt,
+        CountdownDurationSeconds = CountdownDurationSeconds,
+        CountdownPauseRemaining = CountdownPauseRemaining,
         ReminderLevel = ReminderLevel,
         ReminderState = ReminderState,
         LastTriggeredAt = LastTriggeredAt,
@@ -52,6 +58,22 @@ public sealed class TodoItem
     {
         Title = string.IsNullOrWhiteSpace(Title) ? "未命名待办" : Title.Trim();
         if (!Enum.IsDefined(Kind)) Kind = TodoCreationKind.Todo;
+        var maxDurationSeconds = DateTime.MaxValue.Ticks / TimeSpan.TicksPerSecond + 1;
+        if (Kind != TodoCreationKind.Countdown || CountdownDurationSeconds is <= 0 || CountdownDurationSeconds > maxDurationSeconds)
+            CountdownDurationSeconds = null;
+        if (CountdownPauseRemaining is { } remaining)
+        {
+            if (Kind != TodoCreationKind.Countdown || IsCompleted || ReminderAt is not null ||
+                remaining.Ticks is <= 0 || remaining.Ticks > DateTime.MaxValue.Ticks)
+            {
+                CountdownPauseRemaining = null;
+            }
+            else
+            {
+                if (DeletedAt is null) ReminderState = ReminderState.Scheduled;
+                LastTriggeredAt = null;
+            }
+        }
         CompletedAt = IsCompleted ? CompletedAt ?? DateTimeOffset.Now : null;
     }
 }

@@ -1,4 +1,5 @@
 using System.IO;
+using System.ComponentModel;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -82,6 +83,9 @@ public sealed partial class App : System.Windows.Application
             _snapshot = new NoteSnapshot();
         }
 
+        Infrastructure.UiTheme.ApplyContrast(Resources);
+        UiMotion.UpdatePreference(_snapshot.Settings.ReduceMotion);
+        SystemParameters.StaticPropertyChanged += OnSystemDisplayPreferenceChanged;
         var purgedItems = ItemLifecycle.PurgeExpired(
             _snapshot, DateTimeOffset.Now, _snapshot.Settings.RecycleBinRetentionDays);
         _saveCoordinator = new SaveCoordinator(store, () => _snapshot.Clone());
@@ -124,7 +128,10 @@ public sealed partial class App : System.Windows.Application
             }
         }
 
-        if (Environment.GetEnvironmentVariable("PINNOTE_SHOW_MANAGER") == "1")
+        if (e.Args.Contains("--manager", StringComparer.OrdinalIgnoreCase) ||
+            Environment.GetEnvironmentVariable("PINNOTE_SHOW_MANAGER") == "1" ||
+            (!startInBackground && !_noteWindows.Values.Any(window => window.IsVisible) &&
+                !_todoGroupWindows.Values.Any(window => window.IsVisible)))
         {
             ShowManager();
         }
@@ -148,15 +155,17 @@ public sealed partial class App : System.Windows.Application
         return Path.Combine(directory, "notes.json");
     }
 
-    private static string ResolveMutexName()
+    private static string ResolveMutexName() => MutexName + GetInstanceSuffix();
+
+    internal static string GetInstanceSuffix()
     {
         var instanceId = Environment.GetEnvironmentVariable("PINNOTE_INSTANCE_ID");
         if (string.IsNullOrWhiteSpace(instanceId))
         {
-            return MutexName;
+            return string.Empty;
         }
         var suffix = new string(instanceId.Where(char.IsLetterOrDigit).Take(32).ToArray());
-        return suffix.Length == 0 ? MutexName : $"{MutexName}.{suffix}";
+        return suffix.Length == 0 ? string.Empty : "." + suffix;
     }
 
     private void CreateTrayIcon()
@@ -188,25 +197,37 @@ public sealed partial class App : System.Windows.Application
         {
             Text = "PinNote",
             Icon = _trayIconImage ?? System.Drawing.SystemIcons.Application,
-            Visible = true,
             ContextMenuStrip = _trayMenu
         };
         _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(ShowManager);
+        _trayIcon.Visible = true;
     }
 
     private static System.Drawing.Icon? LoadTrayIcon()
     {
-        var resource = GetResourceStream(new Uri("pack://application:,,,/Assets/pinnote.ico"));
-        if (resource is not null)
+        try
         {
-            using var stream = resource.Stream;
-            using var icon = new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
-            return (System.Drawing.Icon)icon.Clone();
+            if (GetResourceStream(new Uri("pack://application:,,,/Assets/pinnote.ico")) is { } resource)
+            {
+                using var stream = resource.Stream;
+                using var icon = new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
+                return (System.Drawing.Icon)icon.Clone();
+            }
+        }
+        catch (Exception exception) when (exception is IOException or ArgumentException)
+        {
+            WriteDiagnostic(exception);
         }
 
-        return !string.IsNullOrWhiteSpace(Environment.ProcessPath)
-            ? System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath)
-            : null;
+        try
+        {
+            return Environment.ProcessPath is { } path ? System.Drawing.Icon.ExtractAssociatedIcon(path) : null;
+        }
+        catch (Exception exception) when (exception is IOException or ArgumentException or Win32Exception)
+        {
+            WriteDiagnostic(exception);
+            return null;
+        }
     }
 
     private NoteWindow CreateNoteWindow(NoteDocument note)
@@ -226,8 +247,10 @@ public sealed partial class App : System.Windows.Application
             CloseStaleReminderWindow(changedWindow.Note.Id);
             MarkDirty();
             _reminderScheduler?.Refresh(_snapshot.Notes, _snapshot.TodoItems);
+            RefreshManagerIfVisible();
         };
         window.NewRequested += _ => CreateNewNote();
+        window.OpenManagerRequested += _ => ShowManager();
         window.DeleteRequested += DeleteNote;
         window.DuplicateRequested += changedWindow => DuplicateNote(changedWindow.Note);
         window.HideRequested += changedWindow => SetNoteVisibility(changedWindow.Note, visible: false);
@@ -317,7 +340,7 @@ public sealed partial class App : System.Windows.Application
     }
     private void OnTodoGroupWindowChanged()
     {
-        SyncTodoGroupWindows();
+        InvalidateTodoReminderWindows();
         MarkDirty();
         _reminderScheduler?.Refresh(_snapshot.Notes, _snapshot.TodoItems);
         RefreshManagerIfVisible();
@@ -340,12 +363,7 @@ public sealed partial class App : System.Windows.Application
             _todoGroupWindows.Remove(id);
         }
 
-        foreach (var todoId in _todoReminderWindows.Keys.Where(todoId =>
-                     _snapshot.TodoItems.All(todo => todo.Id != todoId || todo.DeletedAt is not null || todo.IsCompleted || todo.ReminderAt is null || todo.ReminderState != ReminderState.Triggered)).ToArray())
-        {
-            _todoReminderWindows[todoId].CloseWithoutAction();
-            _todoReminderWindows.Remove(todoId);
-        }
+        InvalidateTodoReminderWindows();
 
         foreach (var group in _snapshot.TodoGroups)
         {
@@ -357,8 +375,18 @@ public sealed partial class App : System.Windows.Application
                     window.ShowFromTray(activate: false);
                 }
             }
-            window.RefreshData();
+            window.RefreshReminderSignal();
         }
+    }
+
+    private void InvalidateTodoReminderWindows()
+    {
+        if (_todoReminderWindows.Count == 0) return;
+        var triggered = _snapshot.TodoItems.Where(todo => todo.DeletedAt is null &&
+            !todo.IsCompleted && todo.ReminderAt is not null && todo.ReminderState == ReminderState.Triggered)
+            .Select(todo => todo.Id).ToHashSet();
+        foreach (var id in _todoReminderWindows.Keys.Where(id => !triggered.Contains(id)).ToArray())
+            CloseStaleTodoReminderWindow(id);
     }
 
     private void RememberFavoriteTextColor(string color)
@@ -673,6 +701,7 @@ public sealed partial class App : System.Windows.Application
         }
 
         _snapshot.Settings.CopyFrom(candidate);
+        UiMotion.UpdatePreference(_snapshot.Settings.ReduceMotion);
         foreach (var window in _noteWindows.Values)
         {
             window.RefreshMaterial();
@@ -685,6 +714,23 @@ public sealed partial class App : System.Windows.Application
         ConfigureUpdateTimer();
         RefreshManagerIfVisible();
         return hotkeyMessage;
+    }
+
+    private void OnSystemDisplayPreferenceChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(SystemParameters.HighContrast) or nameof(SystemParameters.ClientAreaAnimation)))
+            return;
+
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            if (e.PropertyName == nameof(SystemParameters.HighContrast))
+            {
+                Infrastructure.UiTheme.ApplyContrast(Resources);
+                foreach (var window in _noteWindows.Values) window.RefreshMaterial();
+                foreach (var window in _todoGroupWindows.Values) window.RefreshMaterial();
+            }
+            UiMotion.UpdatePreference(_snapshot.Settings.ReduceMotion);
+        });
     }
 
     private void ConfigureUpdateTimer()
@@ -904,7 +950,7 @@ public sealed partial class App : System.Windows.Application
         }
 
         var reminder = new ReminderWindow(note, noteWindow.GetPlainText(), _snapshot.Settings.EnableMaterial);
-        PlaceReminderWindow(reminder);
+        PlaceReminderWindow(reminder, noteWindow);
         reminder.SnoozeRequested += (_, due) =>
         {
             ReminderStateMachine.Snooze(note, due);
@@ -987,14 +1033,14 @@ public sealed partial class App : System.Windows.Application
 
     private readonly record struct ReminderNotification(string Title, string Type);
 
-    private void PlaceReminderWindow(ReminderWindow reminder)
+    private void PlaceReminderWindow(ReminderWindow reminder, Window? source = null)
     {
-        var area = SystemParameters.WorkArea;
+        var area = source is null ? SystemParameters.WorkArea : Infrastructure.NativeMethods.WorkAreaFor(source);
         var index = _reminderWindows.Count + _todoReminderWindows.Count;
-        var step = 34 * index;
+        var step = 24 * index;
         reminder.WindowStartupLocation = WindowStartupLocation.Manual;
-        reminder.Left = Math.Clamp(area.Left + 48 + step, area.Left, Math.Max(area.Left, area.Right - reminder.Width));
-        reminder.Top = Math.Clamp(area.Top + 48 + step, area.Top, Math.Max(area.Top, area.Bottom - reminder.Height));
+        reminder.Left = Math.Clamp(area.Left + 24 + step, area.Left, Math.Max(area.Left, area.Right - reminder.Width - 12));
+        reminder.Top = Math.Clamp(area.Top + 24 + step, area.Top, Math.Max(area.Top, area.Bottom - reminder.Height - 12));
     }
 
     private void ShowTodoReminderWindow(TodoItem todo, TodoGroupWindow groupWindow)
@@ -1010,21 +1056,21 @@ public sealed partial class App : System.Windows.Application
 
         var groupName = _snapshot.TodoGroups.FirstOrDefault(group => group.Id == todo.GroupId)?.Name ?? "待办";
         var reminder = new ReminderWindow(todo.Title, $"分组：{groupName}", todo.ReminderLevel,
-            _snapshot.Settings.EnableMaterial, "待办");
-        PlaceReminderWindow(reminder);
+            _snapshot.Settings.EnableMaterial, TodoCreation.Label(todo.Kind), todo.ReminderAt);
+        PlaceReminderWindow(reminder, groupWindow);
         reminder.SnoozeRequested += (_, due) =>
         {
             TodoPlanner.Snooze(todo, due);
-            groupWindow.RefreshData();;
             groupWindow.RefreshReminderSignal();
+            RefreshManagerIfVisible();
             MarkDirty();
             _reminderScheduler?.Refresh(_snapshot.Notes, _snapshot.TodoItems);
         };
         reminder.DismissRequested += _ =>
         {
             TodoPlanner.Dismiss(todo);
-            groupWindow.RefreshData();;
             groupWindow.RefreshReminderSignal();
+            RefreshManagerIfVisible();
             MarkDirty();
         };
         reminder.CompleteRequested += _ =>
@@ -1256,8 +1302,24 @@ public sealed partial class App : System.Windows.Application
             CompletedAt = DateTimeOffset.Now.AddMinutes(-4),
             ReminderAt = DateTimeOffset.Now.AddHours(-1)
         };
+        var visualCountdown = new TodoItem
+        {
+            GroupId = todoGroup.Id, Title = "专注整理发布清单", Kind = TodoCreationKind.Countdown,
+            ReminderAt = DateTimeOffset.Now.AddMinutes(8), CountdownDurationSeconds = 480, ReminderLevel = ReminderLevel.Strong,
+            SortOrder = 1
+        };
+        var visualAlarm = new TodoItem
+        {
+            GroupId = todoGroup.Id, Title = "起来活动一下", Kind = TodoCreationKind.Alarm,
+            ReminderAt = DateTimeOffset.Now.AddMinutes(45), ReminderLevel = ReminderLevel.Strong, SortOrder = 2
+        };
         _snapshot.TodoGroups.Add(todoGroup);
-        _snapshot.TodoItems.AddRange([parentTodo, childTodo, grandchildTodo]);
+        _snapshot.TodoItems.AddRange([parentTodo, childTodo, grandchildTodo, visualCountdown, visualAlarm]);
+        _snapshot.Notes.Add(new NoteDocument
+        {
+            Title = "下一次迭代", PinMode = PinMode.AlwaysOnTop, IsHidden = true,
+            ModifiedAt = DateTimeOffset.Now
+        });
         _snapshot.Notes.Add(new NoteDocument
         {
             Title = "已删除的会议记录",
@@ -1276,6 +1338,9 @@ public sealed partial class App : System.Windows.Application
         manager.RefreshAll();
         manager.Show();
         await Task.Delay(180);
+        VisualCaptureService.Capture(manager, Path.Combine(directory, "manager-today.png"));
+        manager.ShowNoteMode();
+        await Task.Delay(280);
         VisualCaptureService.Capture(manager, Path.Combine(directory, "manager-notes-default.png"));
 
         manager.SelectNotesForVisualQa();
@@ -1450,6 +1515,7 @@ public sealed partial class App : System.Windows.Application
         }
 
         _isExiting = true;
+        SystemParameters.StaticPropertyChanged -= OnSystemDisplayPreferenceChanged;
         foreach (var window in _noteWindows.Values)
         {
             window.CaptureGeometry();

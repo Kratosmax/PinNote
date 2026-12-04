@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
 using PinNote.Core.Updates;
 using PinNote.Infrastructure;
 
@@ -24,6 +25,10 @@ public sealed partial class UpdateWindow : Window
         _install = install;
         _skip = skip;
         _canInstall = canInstall;
+        ContentRendered += (_, _) =>
+        {
+            if (RootSurface.Child is FrameworkElement content) UiMotion.SlideIn(content, 7, 245);
+        };
         Tag = materialEnabled;
         VersionText.Text = $"PinNote {update.Version.ToString(3)} · {FormatSize(update.Size)}";
         ReleaseNotesText.Text = string.IsNullOrWhiteSpace(update.ReleaseNotes)
@@ -32,24 +37,38 @@ public sealed partial class UpdateWindow : Window
         if (!canInstall)
         {
             InstallButton.Content = "打开下载页";
-            StatusText.Text = "当前是开发构建或非标准便携目录，不能就地替换。";
+            ShowStatus("当前目录仅支持手动下载更新。");
         }
     }
 
-    private void Window_SourceInitialized(object? sender, EventArgs e) =>
-        NativeMethods.ApplyBackdrop(this, RootSurface, Tag is true);
+    private void Window_SourceInitialized(object? sender, EventArgs e)
+    {
+        if (!NativeMethods.ApplyBackdrop(this, RootSurface, Tag is true && !SystemParameters.HighContrast).Applied)
+        {
+            SetResourceReference(BackgroundProperty, "CanvasBrush");
+            RootSurface.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
+        }
+    }
 
     private async void Install_Click(object sender, RoutedEventArgs e)
     {
         if (!_canInstall)
         {
-            Process.Start(new ProcessStartInfo(_update.DownloadUri.ToString()) { UseShellExecute = true });
+            try
+            {
+                Process.Start(new ProcessStartInfo(_update.DownloadUri.ToString()) { UseShellExecute = true });
+            }
+            catch (System.ComponentModel.Win32Exception exception)
+            {
+                ShowStatus($"无法打开下载页：{exception.Message}", isError: true);
+            }
             return;
         }
 
         SetBusy(true);
+        DownloadProgress.Value = 0;
         DownloadProgress.Visibility = Visibility.Visible;
-        StatusText.Text = "正在下载更新…";
+        ShowStatus("正在下载更新…");
         try
         {
             var progress = new Progress<int>(value =>
@@ -61,7 +80,8 @@ public sealed partial class UpdateWindow : Window
         }
         catch (Exception exception)
         {
-            StatusText.Text = $"更新失败：{exception.Message}";
+            DownloadProgress.Visibility = Visibility.Collapsed;
+            ShowStatus($"更新失败：{exception.Message}", isError: true);
             SetBusy(false);
         }
     }
@@ -73,6 +93,14 @@ public sealed partial class UpdateWindow : Window
     }
 
     private void Later_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void ShowStatus(string text, bool isError = false)
+    {
+        StatusText.Text = text;
+        StatusText.SetResourceReference(TextBlock.ForegroundProperty, isError ? "DangerBrush" : "TextSecondaryBrush");
+        StatusSurface.SetResourceReference(Border.BackgroundProperty, isError ? "DangerSurfaceBrush" : "MutedSurfaceBrush");
+        StatusSurface.Visibility = Visibility.Visible;
+    }
 
     private void SetBusy(bool busy)
     {

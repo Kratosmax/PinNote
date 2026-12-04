@@ -2,185 +2,280 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="PinNote"
-        Width="360" Height="420" MinWidth="280" MinHeight="420"
-        WindowStyle="None" ResizeMode="CanResizeWithGrip"
-        AllowsTransparency="False" Background="Transparent"
-        UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType"
-        ShowInTaskbar="False"
-        SourceInitialized="Window_SourceInitialized"
-        Closing="Window_Closing"
-        Loaded="Window_Loaded"
-        LocationChanged="Window_GeometryChanged"
-        SizeChanged="Window_GeometryChanged">
+        Title="PinNote" Width="360" Height="420" MinWidth="300" MinHeight="360"
+        WindowStyle="None" ResizeMode="CanResizeWithGrip" AllowsTransparency="False" ShowInTaskbar="False"
+        Background="{DynamicResource CanvasBrush}" UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType"
+        SourceInitialized="Window_SourceInitialized" Closing="Window_Closing" Loaded="Window_Loaded"
+        LocationChanged="Window_GeometryChanged" SizeChanged="Window_GeometryChanged" PreviewKeyDown="Window_PreviewKeyDown">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6" CornerRadius="0" GlassFrameThickness="0" />
     </shell:WindowChrome.WindowChrome>
-
     <Window.Resources>
         <Style TargetType="Paragraph">
             <Setter Property="Margin" Value="0" />
-            <Setter Property="LineHeight" Value="20" />
+            <Setter Property="LineHeight" Value="22" />
         </Style>
-        <Style x:Key="ReminderChipStyle" TargetType="Button">
-            <Setter Property="Height" Value="30" /><Setter Property="Padding" Value="10,0" />
-            <Setter Property="Margin" Value="0,0,6,0" /><Setter Property="Background" Value="#0E000000" />
-            <Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-                <Border x:Name="Root" Background="{TemplateBinding Background}" CornerRadius="4"><ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
-                <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Root" Property="Background" Value="#1A147D76" /></Trigger></ControlTemplate.Triggers>
-            </ControlTemplate></Setter.Value></Setter>
+        <Style x:Key="NoteToolStyle" TargetType="ToggleButton" BasedOn="{StaticResource ToolToggleStyle}">
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="Height" Value="32" />
         </Style>
-        <Style x:Key="ReminderLevelStyle" TargetType="RadioButton">
-            <Setter Property="Height" Value="34" /><Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
-            <Setter Property="Cursor" Value="Hand" /><Setter Property="ToolTipService.InitialShowDelay" Value="250" />
-            <Setter Property="ToolTipService.ShowDuration" Value="20000" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-                <Border x:Name="Root" Background="#08000000" BorderBrush="#18000000" BorderThickness="1" CornerRadius="4" Margin="2">
-                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Border>
-                <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Root" Property="Background" Value="#12000000" /></Trigger>
-                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Root" Property="Background" Value="#20147D76" /><Setter TargetName="Root" Property="BorderBrush" Value="#70147D76" /><Setter Property="Foreground" Value="{StaticResource PrimaryBrush}" /></Trigger>
-                </ControlTemplate.Triggers>
-            </ControlTemplate></Setter.Value></Setter>
+        <Style x:Key="NoteTitleStyle" TargetType="TextBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimaryBrush}" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource FocusBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="TitleField" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6">
+                            <Grid Margin="{TemplateBinding Padding}">
+                                <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" />
+                                <TextBlock x:Name="TitlePreview" Text="{TemplateBinding Text}" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="False">
+                                <Setter TargetName="PART_ContentHost" Property="Opacity" Value="0" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="TitlePreview" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="TitleField" Property="BorderBrush" Value="{DynamicResource FocusBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="NoteChromeButton" TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+            <Setter Property="FontSize" Value="16" />
+        </Style>
+        <Style x:Key="NoteStateButton" TargetType="Button" BasedOn="{StaticResource NoteChromeButton}">
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="Active">
+                    <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ReminderChipStyle" TargetType="Button" BasedOn="{StaticResource QuietButtonStyle}">
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="Margin" Value="0,0,4,4" />
+            <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style x:Key="ReminderLevelStyle" TargetType="RadioButton" BasedOn="{StaticResource ReminderLevelOptionStyle}">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Margin" Value="0,0,4,4" />
+            <Setter Property="ToolTipService.InitialShowDelay" Value="250" />
+            <Setter Property="ToolTipService.ShowDuration" Value="20000" />
         </Style>
     </Window.Resources>
 
-    <Border x:Name="FrameBorder" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="0"
-            Background="Transparent" ClipToBounds="False">
+    <Border x:Name="FrameBorder" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="40" />
-                <RowDefinition Height="34" />
+                <RowDefinition Height="44" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="32" />
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" Background="#0C000000" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+            <Grid Margin="10,3,8,1">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="36" />
-                    <ColumnDefinition Width="28" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="36" />
                     <ColumnDefinition Width="36" />
                     <ColumnDefinition Width="36" />
                     <ColumnDefinition Width="36" />
+                    <ColumnDefinition Width="36" />
                 </Grid.ColumnDefinitions>
-                <Button Grid.Column="0" Style="{StaticResource IconButtonStyle}" Content="&#xE710;"
-                        ToolTip="新建便签" Click="NewNote_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True" />
-                <Border Grid.Column="1" Width="24" Height="28" Background="Transparent" Cursor="SizeAll"
-                        ToolTip="拖动便签" MouseLeftButtonDown="DragGrip_MouseLeftButtonDown" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <TextBlock Text="⠿" FontSize="16" Foreground="#7A626A70" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Border x:Name="DragGrip" Background="Transparent" Cursor="SizeAll" ToolTip="拖动便签"
+                        MouseLeftButtonDown="DragGrip_MouseLeftButtonDown" MouseRightButtonUp="DragGrip_MouseRightButtonUp">
+                    <TextBlock Text="⠿" Margin="5,0,0,0" FontSize="18" Foreground="{DynamicResource TextSecondaryBrush}"
+                               HorizontalAlignment="Left" VerticalAlignment="Center" />
                 </Border>
-                <TextBox x:Name="TitleBox" Grid.Column="2" Margin="2,4" BorderThickness="0" Background="Transparent"
-                         VerticalContentAlignment="Center" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"
-                         TextChanged="TitleBox_TextChanged" shell:WindowChrome.IsHitTestVisibleInChrome="True" />
-                <Button Grid.Column="3" Style="{StaticResource IconButtonStyle}" Content="&#xE823;"
-                        ToolTip="设置提醒" Click="ToggleReminderPanel_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True" />
-                <Button Grid.Column="4" Style="{StaticResource IconButtonStyle}" Content="&#xE8C8;"
-                        ToolTip="复制便签" Click="DuplicateNote_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True" />
-                <Button x:Name="PinButton" Grid.Column="5" Style="{StaticResource IconButtonStyle}" Content="&#xE718;"
-                        ToolTip="切换桌面/全局置顶" Click="PinButton_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True" />
-                <Button Grid.Column="6" Style="{StaticResource IconButtonStyle}" Content="&#xE711;"
-                        ToolTip="隐藏便签" Click="HideNote_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True" />
+                <Button x:Name="ReminderButton" Grid.Column="1" Style="{StaticResource NoteStateButton}" Content="&#xE823;"
+                        AutomationProperties.Name="设置提醒" ToolTip="设置提醒" Click="ToggleReminderPanel_Click" />
+                <Button x:Name="PinButton" Grid.Column="2" Style="{StaticResource NoteStateButton}" Content="&#xE718;"
+                        AutomationProperties.Name="置顶模式" Click="PinButton_Click" />
+                <Button x:Name="MoreButton" Grid.Column="3" Style="{StaticResource NoteChromeButton}" Content="&#xE712;"
+                        AutomationProperties.Name="更多便签操作" ToolTip="更多" Click="More_Click">
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="新建便签" Click="NewNote_Click" />
+                            <MenuItem Header="复制便签" Click="DuplicateNote_Click" />
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <Button Grid.Column="4" Style="{StaticResource NoteChromeButton}" Content="&#xE8A7;"
+                        AutomationProperties.Name="打开管理页" ToolTip="打开管理页" Click="OpenManager_Click" />
+                <Button Grid.Column="5" Style="{StaticResource NoteChromeButton}" Content="&#xE711;"
+                        AutomationProperties.Name="隐藏便签" ToolTip="隐藏便签" Click="HideNote_Click" />
             </Grid>
 
-            <Grid Grid.Row="1" Background="#08000000">
-                <StackPanel Orientation="Horizontal" Margin="6,2">
-                    <ToggleButton x:Name="BoldButton" Style="{StaticResource ToolToggleStyle}" Content="B" ToolTip="粗体"
-                                  Click="Bold_Click" />
-                    <ToggleButton x:Name="ItalicButton" Style="{StaticResource ToolToggleStyle}" Content="I" FontStyle="Italic"
-                                  ToolTip="斜体" Click="Italic_Click" />
-                    <ToggleButton x:Name="UnderlineButton" Style="{StaticResource ToolToggleStyle}" Content="U"
-                                  ToolTip="下划线" Click="Underline_Click" />
-                    <Button Width="26" Height="26" Margin="6,2,2,2" Background="#202428" BorderBrush="#30202428"
-                            ToolTip="深色文字" Click="InkDark_Click" />
-                    <Button Width="26" Height="26" Margin="2" Background="#147D76" BorderBrush="#30147D76"
-                            ToolTip="青色文字" Click="InkTeal_Click" />
-                    <Button Width="26" Height="26" Margin="2" Background="#C95B52" BorderBrush="#30C95B52"
-                            ToolTip="珊瑚色文字" Click="InkCoral_Click" />
-                    <ToggleButton x:Name="MarkdownButton" Width="42" Height="30" Margin="8,2,2,2" Style="{StaticResource ToolToggleStyle}" Content="MD" ToolTip="Markdown 编辑/预览" Click="Markdown_Click" />
-                    <Button x:Name="TextColorMenuButton" Width="26" Height="26" Margin="4,2,2,2"
-                            Background="Transparent" BorderBrush="#30000000" Content="&#xE790;"
-                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
-                            ToolTip="常用颜色与选色板" Click="TextColorMenu_Click" />
-                </StackPanel>
+            <Grid x:Name="Workspace" Grid.Row="1" Margin="10,0" SizeChanged="Workspace_SizeChanged">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Border x:Name="WritingSurface" Background="{DynamicResource CardBrush}"
+                        BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" CornerRadius="16">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="43" />
+                        </Grid.RowDefinitions>
+                        <Border Background="{DynamicResource NotePaperBrush}" CornerRadius="15,15,0,0"
+                                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
+                            <TextBox x:Name="TitleBox" Margin="12,4,12,6" Padding="3,4" Style="{StaticResource NoteTitleStyle}"
+                                     FontWeight="Bold" FontSize="26" AutomationProperties.Name="便签标题"
+                                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                     TextChanged="TitleBox_TextChanged" />
+                        </Border>
+                        <RichTextBox x:Name="Editor" Grid.Row="1" Padding="15,11,15,10" BorderThickness="0"
+                                     Background="Transparent" Foreground="{DynamicResource TextPrimaryBrush}"
+                                     SelectionBrush="{DynamicResource FocusBrush}" CaretBrush="{DynamicResource TextPrimaryBrush}"
+                                     AutomationProperties.Name="便签正文" FontSize="15" AcceptsTab="True" VerticalScrollBarVisibility="Auto"
+                                     TextChanged="Editor_TextChanged" SelectionChanged="Editor_SelectionChanged" />
+                        <Border Grid.Row="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Margin="12,0">
+                            <Grid Margin="0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="FormattingTools" Background="{DynamicResource HoverBrush}" CornerRadius="9"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ToggleButton x:Name="BoldButton" Style="{StaticResource NoteToolStyle}" Content="B" FontWeight="Bold"
+                                                      AutomationProperties.Name="粗体" ToolTip="粗体" Click="Bold_Click" />
+                                        <ToggleButton x:Name="ItalicButton" Style="{StaticResource NoteToolStyle}" Content="I" FontStyle="Italic"
+                                                      AutomationProperties.Name="斜体" ToolTip="斜体" Click="Italic_Click" />
+                                        <ToggleButton x:Name="UnderlineButton" Style="{StaticResource NoteToolStyle}"
+                                                      AutomationProperties.Name="下划线" ToolTip="下划线" Click="Underline_Click">
+                                            <TextBlock Text="U" TextDecorations="Underline" />
+                                        </ToggleButton>
+                                        <Button x:Name="TextColorMenuButton" Style="{StaticResource NoteChromeButton}" Content="&#xE790;"
+                                                AutomationProperties.Name="文字颜色" ToolTip="文字颜色" Click="TextColorMenu_Click" />
+                                    </StackPanel>
+                                </Border>
+                                <ToggleButton x:Name="MarkdownButton" Grid.Column="1" Style="{StaticResource NoteToolStyle}"
+                                              Content="Markdown" FontSize="12" AutomationProperties.Name="切换 Markdown 编辑或预览"
+                                              ToolTip="预览 Markdown" Click="Markdown_Click" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+
                 <Popup x:Name="TextColorPopup" PlacementTarget="{Binding ElementName=TextColorMenuButton}"
-                       Placement="Bottom" HorizontalOffset="-118" VerticalOffset="3"
-                       StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
-                    <Border Width="164" Padding="10" Background="#FFFAFCFC" BorderBrush="#CBD3D6"
-                            BorderThickness="1" CornerRadius="5">
-                        <StackPanel>
-                            <TextBlock Margin="2,0,0,6" FontSize="11" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextSecondaryBrush}" Text="常用颜色" />
-                            <StackPanel x:Name="FavoriteColorPanel" Orientation="Horizontal" />
-                            <Button Height="30" Margin="0,8,0,0" Padding="8,0" HorizontalContentAlignment="Left"
-                                    Background="Transparent" BorderBrush="#CBD3D6" Click="ChooseTextColor_Click">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Width="20" VerticalAlignment="Center" Text="&#xE790;"
-                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" />
-                                    <TextBlock VerticalAlignment="Center" Text="选择其他颜色" />
-                                </StackPanel>
-                            </Button>
+                       Placement="Top" HorizontalOffset="-82" VerticalOffset="-5" StaysOpen="False"
+                       AllowsTransparency="True" Closed="TextColorPopup_Closed">
+                    <Border Width="180" Padding="10" Background="{DynamicResource CardBrush}"
+                            BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" CornerRadius="12">
+                        <StackPanel KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="ColorPalette_PreviewKeyDown">
+                            <UniformGrid Columns="3" Margin="0,0,0,6">
+                                <Button x:Name="PaletteFirstButton" Style="{StaticResource NoteChromeButton}" AutomationProperties.Name="深色文字"
+                                        ToolTip="深色文字" Click="InkDark_Click"><Ellipse Width="14" Height="14" Fill="#202428" /></Button>
+                                <Button Style="{StaticResource NoteChromeButton}" AutomationProperties.Name="青色文字"
+                                        ToolTip="青色文字" Click="InkTeal_Click"><Ellipse Width="14" Height="14" Fill="#147D76" /></Button>
+                                <Button Style="{StaticResource NoteChromeButton}" AutomationProperties.Name="珊瑚色文字"
+                                        ToolTip="珊瑚色文字" Click="InkCoral_Click"><Ellipse Width="14" Height="14" Fill="#C95B52" /></Button>
+                            </UniformGrid>
+                            <TextBlock Margin="2,0,0,4" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Text="常用颜色" />
+                            <UniformGrid x:Name="FavoriteColorPanel" Columns="3" />
+                            <Button MinHeight="32" Margin="0,8,0,0" Style="{StaticResource SecondaryButtonStyle}"
+                                    Content="选择其他颜色" Click="ChooseTextColor_Click" />
                         </StackPanel>
                     </Border>
                 </Popup>
+
+                <Border x:Name="ReminderPanel" Grid.Row="1" Visibility="Collapsed" Margin="0,6,0,0"
+                        Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource DividerBrush}"
+                        BorderThickness="1" CornerRadius="16">
+                    <Border.RenderTransform><TranslateTransform x:Name="ReminderOffset" /></Border.RenderTransform>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="42" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Border Background="{DynamicResource SelectedBrush}" CornerRadius="15,15,0,0">
+                            <DockPanel Margin="12,0,5,0">
+                                <Button x:Name="CloseReminderButton" DockPanel.Dock="Right" Style="{StaticResource NoteChromeButton}"
+                                        Content="&#xE72B;" AutomationProperties.Name="返回正文" ToolTip="返回正文" Click="ToggleReminderPanel_Click" />
+                                <TextBlock Text="提醒时间" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource SelectedTextBrush}" />
+                            </DockPanel>
+                        </Border>
+                        <ScrollViewer x:Name="ReminderScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                            <StackPanel Margin="8,8,8,4">
+                                <Grid Margin="0,0,0,6">
+                                    <Border x:Name="TimePickerSurface" Padding="8,6" CornerRadius="9"
+                                            Background="{DynamicResource HoverBrush}" />
+                                    <Border x:Name="TimeSelectionFlash" Background="{DynamicResource FocusBrush}" BorderBrush="{DynamicResource FocusBrush}"
+                                            BorderThickness="1" CornerRadius="6" Opacity="0" IsHitTestVisible="False" />
+                                </Grid>
+                                <TextBlock x:Name="ReminderError" Visibility="Collapsed" Foreground="{DynamicResource DangerBrush}"
+                                           TextWrapping="Wrap" Margin="0,0,0,6" AutomationProperties.LiveSetting="Polite" />
+                                <WrapPanel x:Name="ReminderQuickActions" Margin="0,0,0,4">
+                                    <Button Style="{StaticResource ReminderChipStyle}" Content="一小时后" Tag="OneHour" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
+                                    <Button Style="{StaticResource ReminderChipStyle}" Content="两小时后" Tag="TwoHours" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
+                                    <Button Style="{StaticResource ReminderChipStyle}" Content="明早" Tag="TomorrowMorning" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
+                                    <Button Style="{StaticResource ReminderChipStyle}" Content="明午" Tag="TomorrowNoon" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
+                                    <Button Style="{StaticResource ReminderChipStyle}" Content="明晚" Tag="TomorrowEvening" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
+                                </WrapPanel>
+                                <TextBlock Text="提醒强度" Margin="2,1,0,4" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <UniformGrid Columns="2" Rows="2">
+                                    <RadioButton x:Name="LevelWeak" GroupName="ReminderLevel" Style="{StaticResource ReminderLevelStyle}"
+                                                 Content="弱提醒" ToolTip="在便签上显示到期状态，保留当前前台焦点。" />
+                                    <RadioButton x:Name="LevelNormal" GroupName="ReminderLevel" Style="{StaticResource ReminderLevelStyle}"
+                                                 Content="普通提醒" ToolTip="显示到期状态，并发送系统托盘提示。" />
+                                    <RadioButton x:Name="LevelStrong" GroupName="ReminderLevel" Style="{StaticResource ReminderLevelStyle}"
+                                                 Content="强提醒" ToolTip="打开置前提醒窗口，保留当前前台焦点。" />
+                                    <RadioButton x:Name="LevelUltra" GroupName="ReminderLevel" Style="{StaticResource ReminderLevelStyle}"
+                                                 Content="超强提醒" ToolTip="打开置前提醒窗口，并尝试将焦点移到提醒。" />
+                                </UniformGrid>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <Border Grid.Row="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="8,4">
+                            <DockPanel LastChildFill="False">
+                                <Button DockPanel.Dock="Left" MinHeight="36" Style="{StaticResource QuietButtonStyle}"
+                                        Content="清除提醒" Click="ClearReminder_Click" />
+                                <Button DockPanel.Dock="Right" MinHeight="36" Style="{StaticResource CommandButtonStyle}"
+                                        Content="保存提醒" Click="SetReminder_Click" />
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </Border>
             </Grid>
 
-            <RichTextBox x:Name="Editor" Grid.Row="2" Margin="8,4,8,2" Padding="6" BorderThickness="0"
-                         Background="Transparent" Foreground="{StaticResource TextPrimaryBrush}"
-                         FontSize="15" AcceptsTab="True" VerticalScrollBarVisibility="Auto"
-                         TextChanged="Editor_TextChanged" SelectionChanged="Editor_SelectionChanged" />
-
-            <Border x:Name="ReminderPanel" Grid.Row="3" Visibility="Collapsed" Background="#F2FAFCFC"
-                    BorderBrush="#22000000" BorderThickness="0,1,0,1" Padding="12,10">
-                <StackPanel>
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="设置提醒" FontWeight="SemiBold" />
-                            <TextBlock Text="选择时间与提醒强度" Margin="0,2,0,0" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
-                        </StackPanel>
-                        <Button Grid.Column="1" Width="28" Height="28" Background="Transparent" BorderBrush="Transparent" Content="&#xE711;"
-                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" ToolTip="收起" Click="ToggleReminderPanel_Click" />
-                    </Grid>
-                    <WrapPanel x:Name="ReminderQuickActions" Margin="0,0,0,8">
-                        <Button Style="{StaticResource ReminderChipStyle}" Content="一小时后" Tag="OneHour" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
-                        <Button Style="{StaticResource ReminderChipStyle}" Content="两小时后" Tag="TwoHours" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
-                        <Button Style="{StaticResource ReminderChipStyle}" Content="明早" Tag="TomorrowMorning" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
-                        <Button Style="{StaticResource ReminderChipStyle}" Content="明午" Tag="TomorrowNoon" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
-                        <Button Style="{StaticResource ReminderChipStyle}" Content="明晚" Tag="TomorrowEvening" Click="QuickReminder_Click" ToolTipOpening="QuickReminder_ToolTipOpening" />
-                    </WrapPanel>
-                    <Border x:Name="TimePickerSurface" Margin="0,0,0,8" Background="#00FFFFFF" CornerRadius="4" />
-                    <UniformGrid Columns="2" Rows="2" Margin="-2,0,-2,8">
-                        <RadioButton x:Name="LevelWeak" GroupName="ReminderLevel" Style="{StaticResource ReminderLevelStyle}"
-                                     Content="弱提醒" Tag="Weak" Checked="ReminderLevel_Checked"
-                                     ToolTip="便签边框柔和呼吸数秒，不抢焦点，不发送系统通知。" />
-                        <RadioButton x:Name="LevelNormal" GroupName="ReminderLevel" Style="{StaticResource ReminderLevelStyle}"
-                                     Content="普通提醒" Tag="Normal" Checked="ReminderLevel_Checked"
-                                     ToolTip="便签边框闪动数秒，并发送 Windows 通知，不抢焦点。" />
-                        <RadioButton x:Name="LevelStrong" GroupName="ReminderLevel" Style="{StaticResource ReminderLevelStyle}"
-                                     Content="强提醒" Tag="Strong" Checked="ReminderLevel_Checked"
-                                     ToolTip="打开置顶提醒窗口并闪动数秒，但不抢夺键盘焦点。" />
-                        <RadioButton x:Name="LevelUltra" GroupName="ReminderLevel" Style="{StaticResource ReminderLevelStyle}"
-                                     Content="超强提醒" Tag="Ultra" Checked="ReminderLevel_Checked"
-                                     ToolTip="打开置顶大提醒，尝试抢焦点并持续闪动，直到处理。" />
-                    </UniformGrid>
-                    <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <Button Grid.Column="0" Height="32" Padding="8,0" Background="Transparent" BorderBrush="Transparent"
-                                Foreground="{StaticResource TextSecondaryBrush}" Content="清除提醒" Click="ClearReminder_Click" />
-                        <Button Grid.Column="2" Style="{StaticResource CommandButtonStyle}" Content="保存提醒" Click="SetReminder_Click" />
-                    </Grid>
-                </StackPanel>
-            </Border>
-
-            <Grid Grid.Row="4" Margin="10,0">
-                <TextBlock x:Name="ReminderStatus" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"
-                           FontSize="12" TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="SaveStatus" HorizontalAlignment="Right" VerticalAlignment="Center"
-                           Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" />
+            <Grid Grid.Row="2" MinHeight="38" Margin="12,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="ReminderStatusButton" HorizontalAlignment="Left" VerticalAlignment="Center" MinHeight="28"
+                        Padding="6,2" Style="{StaticResource QuietButtonStyle}" Click="ToggleReminderPanel_Click"
+                        AutomationProperties.Name="{Binding Text, ElementName=ReminderStatus, StringFormat=设置提醒 · {0}}"
+                        ToolTip="{Binding Text, ElementName=ReminderStatus}">
+                    <DockPanel>
+                        <Border x:Name="ReminderSignalStripe" DockPanel.Dock="Left" Width="3" Height="14" CornerRadius="1.5"
+                                Margin="0,0,5,0" Visibility="Collapsed" />
+                        <TextBlock DockPanel.Dock="Left" Text="&#xE823;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="13" Margin="0,0,5,0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <TextBlock x:Name="ReminderStatus" VerticalAlignment="Center" FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Button>
+                <TextBlock x:Name="SaveStatus" Grid.Column="1" Margin="4,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource DangerBrush}" FontSize="12" AutomationProperties.LiveSetting="Polite" />
             </Grid>
         </Grid>
     </Border>

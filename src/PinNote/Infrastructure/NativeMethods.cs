@@ -27,12 +27,29 @@ internal static class NativeMethods
     private const int PbtApmResumeAutomatic = 0x0012;
     private static readonly nint HwndTopmost = new(-1);
     private static readonly nint HwndNotopmost = new(-2);
-    private static readonly uint ShowExistingMessage = RegisterWindowMessage("PinNote.ShowExisting.v1");
+    private static readonly uint ShowExistingMessage = RegisterWindowMessage(
+        "PinNote.ShowExisting.v1" + App.GetInstanceSuffix());
     private static long _lastSystemRefreshTick;
 
     public static uint RegisteredShowExistingMessage => ShowExistingMessage;
 
     public static void BroadcastShowExisting() => PostMessage(new nint(0xffff), ShowExistingMessage, 0, 0);
+
+    internal static Rect WorkAreaFor(Window window)
+    {
+        var dpi = VisualTreeHelper.GetDpi(window);
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == 0 && (!double.IsFinite(window.Left) || !double.IsFinite(window.Top)))
+            return SystemParameters.WorkArea;
+
+        var screen = hwnd != 0
+            ? System.Windows.Forms.Screen.FromHandle(hwnd)
+            : System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(
+                (int)(window.Left * dpi.DpiScaleX), (int)(window.Top * dpi.DpiScaleY)));
+        var pixels = screen.WorkingArea;
+        return new Rect(pixels.Left / dpi.DpiScaleX, pixels.Top / dpi.DpiScaleY,
+            pixels.Width / dpi.DpiScaleX, pixels.Height / dpi.DpiScaleY);
+    }
 
     public static BackdropResult ApplyBackdrop(Window window, Border surface, bool enabled, byte surfaceTintAlpha = 190)
     {
@@ -45,7 +62,7 @@ internal static class NativeMethods
         }
 
         var nativeCorners = TryApplyRoundedCorners(hwnd);
-        if (!enabled || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621)
+        if (!enabled || SystemParameters.HighContrast || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621)
             || AppContext.TryGetSwitch("PinNote.DisableBackdrop", out var disabled) && disabled)
         {
             DisableSystemBackdrop(hwnd);
@@ -72,7 +89,8 @@ internal static class NativeMethods
         var dark = 0;
         _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
         window.Background = Brushes.Transparent;
-        surface.Background = new SolidColorBrush(Color.FromArgb(surfaceTintAlpha, 248, 250, 250));
+        var canvas = (Color)window.FindResource("SurfaceColor");
+        surface.Background = new SolidColorBrush(Color.FromArgb(surfaceTintAlpha, canvas.R, canvas.G, canvas.B));
         surface.CornerRadius = new CornerRadius(0);
         surface.ClipToBounds = false;
         if (WindowChrome.GetWindowChrome(window) is { } chrome)
@@ -84,9 +102,8 @@ internal static class NativeMethods
 
     private static void ApplyOpaqueFallback(Window window, Border surface, bool nativeCorners = false)
     {
-        var fallback = Color.FromRgb(244, 247, 248);
-        window.Background = new SolidColorBrush(fallback);
-        surface.Background = new SolidColorBrush(fallback);
+        window.SetResourceReference(Control.BackgroundProperty, "CanvasBrush");
+        surface.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
         surface.CornerRadius = nativeCorners ? new CornerRadius(0) : new CornerRadius(8);
         surface.ClipToBounds = !nativeCorners;
         if (WindowChrome.GetWindowChrome(window) is { } chrome)

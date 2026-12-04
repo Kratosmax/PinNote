@@ -36,7 +36,7 @@ internal static class TodoCreation
             }
 
             item.Title = selection.Title;
-            TodoPlanner.Schedule(item, selection.Due, selection.Level);
+            TodoPlanner.Schedule(item, selection.Due, selection.Level, selection.CountdownDurationSeconds);
         }
 
         item.SortOrder = snapshot.TodoItems.Count(existing => existing.GroupId == groupId && existing.ParentId is null);
@@ -47,10 +47,28 @@ internal static class TodoCreation
     public static bool EditReminder(Window owner, AppSettings settings, TodoItem item, Action onPresetsChanged)
     {
         var title = $"设置{Label(item.Kind)}提醒";
-        var selection = TodoDialogs.PromptForReminder(owner, title, item.ReminderAt, item.ReminderLevel, true,
+        var originalDue = item.ReminderAt;
+        var paused = originalDue is null && item.CountdownPauseRemaining is { Ticks: > 0 };
+        var initial = originalDue;
+        if (paused)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var remaining = item.CountdownPauseRemaining.GetValueOrDefault();
+            initial = now.AddTicks(Math.Min(remaining.Ticks, DateTimeOffset.MaxValue.Ticks - now.Ticks));
+        }
+
+        var selection = TodoDialogs.PromptForReminder(owner, title, initial, item.ReminderLevel, true,
             item.Kind, settings, onPresetsChanged);
         if (selection is not { } reminder) return false;
-        if (reminder.Due is { } due) TodoPlanner.Schedule(item, due, reminder.Level);
+        if (item.Kind is TodoCreationKind.Countdown or TodoCreationKind.Alarm &&
+            reminder.Due == initial && reminder.CountdownDurationSeconds is null)
+        {
+            if (item.ReminderLevel == reminder.Level) return false;
+            // A strength-only change keeps the current reminder, including a paused countdown.
+            item.ReminderLevel = reminder.Level;
+            return true;
+        }
+        if (reminder.Due is { } due) TodoPlanner.Schedule(item, due, reminder.Level, reminder.CountdownDurationSeconds);
         else TodoPlanner.ClearReminder(item);
         return true;
     }

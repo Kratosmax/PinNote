@@ -1,5 +1,4 @@
 using PinNote.Core.Models;
-using PinNote.Core.Reminders;
 
 namespace PinNote.Services;
 
@@ -23,23 +22,27 @@ internal sealed class ReminderScheduler : IDisposable
             return;
         }
 
-        var now = DateTimeOffset.Now;
-        if (ReminderPlanner.GetDue(notes, now).Count > 0 || TodoPlanner.GetDue(todoItems, now).Count > 0)
+        DateTimeOffset? next = null;
+        foreach (var note in notes)
         {
-            _timer.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+            if (note.DeletedAt is null && note.ReminderState == ReminderState.Scheduled &&
+                note.ReminderAt is { } due && (next is null || due < next))
+                next = due;
+        }
+        foreach (var todo in todoItems)
+        {
+            if (todo.DeletedAt is null && !todo.IsCompleted && todo.ReminderState == ReminderState.Scheduled &&
+                todo.ReminderAt is { } due && (next is null || due < next))
+                next = due;
+        }
+        if (next is null)
+        {
+            _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             return;
         }
-
-        var nextNote = ReminderPlanner.GetNextDue(notes, now);
-        var nextTodo = TodoPlanner.GetNextDue(todoItems, now);
-        var next = new[] { nextNote, nextTodo }.Where(value => value is not null).Min();
-        var delay = next is null ? Timeout.InfiniteTimeSpan : next.Value - now;
-        if (delay != Timeout.InfiniteTimeSpan)
-        {
-            delay = delay < TimeSpan.Zero ? TimeSpan.Zero : delay;
-            delay = delay > MaximumTimerPeriod ? MaximumTimerPeriod : delay;
-        }
-
+        var delay = next.Value - DateTimeOffset.Now;
+        if (delay < TimeSpan.Zero) delay = TimeSpan.Zero;
+        if (delay > MaximumTimerPeriod) delay = MaximumTimerPeriod;
         _timer.Change(delay, Timeout.InfiniteTimeSpan);
     }
 

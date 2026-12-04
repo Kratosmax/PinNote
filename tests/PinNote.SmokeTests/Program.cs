@@ -13,6 +13,9 @@ var tests = new (string Name, Func<Task> Run)[]
     ("planner handles same-time normal reminders", TestSameTimeReminders),
     ("reminder transitions preserve overdue state", TestTransitions),
     ("todo hierarchy, reminders, and completion normalize safely", TestTodos),
+    ("timed todo quick delay preserves its duration and resets the reminder", TestTodoQuickDelay),
+    ("paused countdown keeps exact remaining time across restart and delay", TestCountdownPauseStore),
+    ("countdown pause rejects invalid transitions and clears on explicit changes", TestCountdownPauseTransitions),
     ("todo drag reorder and reparent reject hierarchy cycles", TestTodoMove),
     ("trash lifecycle, restore, duplicate, and purge are safe", TestItemLifecycle),
     ("snooze presets calculate precise due times", TestSnoozePlanner),
@@ -106,6 +109,126 @@ static Task TestTransitions()
     Assert(ultra.ReminderState == ReminderState.Scheduled && !ultra.IsOverdue(now), "Snooze should return to scheduled state.");
     ReminderStateMachine.Complete(ultra);
     Assert(ultra.ReminderAt is null, "Complete should clear the reminder.");
+    return Task.CompletedTask;
+}
+
+static Task TestTodoQuickDelay()
+{
+    var now = new DateTimeOffset(2026, 12, 4, 15, 0, 0, TimeSpan.FromHours(8));
+    var timer = new TodoItem { Kind = TodoCreationKind.Countdown };
+    TodoPlanner.Schedule(timer, now.AddSeconds(90), ReminderLevel.Strong, 90);
+    Assert(TodoPlanner.TryDelay(timer, now, 90) && timer.ReminderAt == now.AddMinutes(3),
+        "Future countdowns should extend from the current due time.");
+    TodoPlanner.Trigger(timer, now.AddMinutes(4));
+    Assert(TodoPlanner.TryDelay(timer, now.AddMinutes(4), 180) && timer.ReminderAt == now.AddMinutes(7) &&
+           timer.CountdownDurationSeconds == 90 && timer.ReminderState == ReminderState.Scheduled &&
+           timer.LastTriggeredAt is null && timer.ReminderLevel == ReminderLevel.Strong,
+        "Overdue quick delay should reschedule from now without changing default duration or strength.");
+    TodoPlanner.SetCompleted(timer, true, now);
+    Assert(!TodoPlanner.TryDelay(timer, now, 90) && timer.ReminderAt is null,
+        "Completed items should require reopening before they can be delayed.");
+
+    var settings = new AppSettings { CountdownQuickDelaySeconds = [60, 125], AlarmQuickDelaySeconds = [15, 0, 29, 80], ReduceMotion = true };
+    settings.Normalize();
+    var clone = settings.Clone();
+    clone.CountdownQuickDelaySeconds[0] = 10;
+    Assert(settings.CountdownQuickDelaySeconds.SequenceEqual([60, 125]) &&
+           settings.AlarmQuickDelaySeconds.SequenceEqual([15, 29, 80]) && clone.ReduceMotion,
+        "Quick delay normalization should preserve the order of all positive entries and clone independently.");
+    var copy = new AppSettings();
+    settings.AlarmQuickDelaySeconds.Clear();
+    copy.CopyFrom(settings);
+    copy.Normalize();
+    Assert(copy.AlarmQuickDelaySeconds.Count == 0, "Copying and normalizing an explicitly empty list should keep it empty.");
+    return Task.CompletedTask;
+}
+
+static async Task TestCountdownPauseStore()
+{
+    var now = new DateTimeOffset(2026, 12, 4, 15, 0, 0, TimeSpan.FromHours(8));
+    var remaining = TimeSpan.FromSeconds(45) + TimeSpan.FromTicks(123_456);
+    var group = new TodoGroup { Name = "计时任务" };
+    var item = new TodoItem { GroupId = group.Id, Kind = TodoCreationKind.Countdown };
+    TodoPlanner.Schedule(item, now + remaining, ReminderLevel.Ultra, 60);
+    Assert(TodoPlanner.ToggleCountdownPause(item, now) &&
+           item.ReminderAt is null && item.CountdownPauseRemaining == remaining,
+        "Pausing should replace the due time with the exact remaining duration.");
+    var later = now.AddDays(2);
+    TodoPlanner.Trigger(item, later);
+    TodoPlanner.Snooze(item, later.AddMinutes(3));
+    TodoPlanner.Dismiss(item);
+    Assert(TodoPlanner.GetDue([item], later).Count == 0 && TodoPlanner.GetNextDue([item], now) is null &&
+           !item.IsOverdue(later) && item.ReminderState == ReminderState.Scheduled && item.LastTriggeredAt is null,
+        "A paused countdown should stay outside reminder dispatch and ignore actions from an old reminder.");
+
+    var snapshot = new NoteSnapshot { TodoGroups = [group], TodoItems = [item] };
+    var directory = CreateTestDirectory();
+    try
+    {
+        var store = new JsonNoteStore(Path.Combine(directory, "countdown.json"));
+        await store.SaveAsync(snapshot.Clone());
+        var loaded = (await store.LoadAsync()).TodoItems.Single();
+        Assert(loaded.CountdownPauseRemaining == remaining && loaded.ReminderAt is null,
+            "A snapshot clone and JSON round-trip should preserve the pause down to the tick.");
+        Assert(TodoPlanner.TryDelay(loaded, later, 90) &&
+               loaded.CountdownPauseRemaining == remaining.Add(TimeSpan.FromSeconds(90)) && loaded.ReminderAt is null,
+            "Quick delay should extend the frozen remainder rather than resume it.");
+        Assert(TodoPlanner.ToggleCountdownPause(loaded, later) && loaded.CountdownPauseRemaining is null &&
+               loaded.ReminderAt == later + remaining + TimeSpan.FromSeconds(90) &&
+               loaded.ReminderLevel == ReminderLevel.Ultra && loaded.CountdownDurationSeconds == 60,
+            "Resuming should schedule from the supplied current time with the original strength and repeat duration.");
+    }
+    finally
+    {
+        Directory.Delete(directory, recursive: true);
+    }
+}
+
+static Task TestCountdownPauseTransitions()
+{
+    var now = new DateTimeOffset(2026, 12, 4, 15, 0, 0, TimeSpan.Zero);
+    var group = new TodoGroup();
+    var countdown = new TodoItem { GroupId = group.Id, Kind = TodoCreationKind.Countdown, ReminderAt = now };
+    var alarm = new TodoItem { Kind = TodoCreationKind.Alarm, ReminderAt = now.AddMinutes(1) };
+    Assert(!TodoPlanner.ToggleCountdownPause(countdown, now) && countdown.ReminderAt == now &&
+           !TodoPlanner.ToggleCountdownPause(alarm, now),
+        "An elapsed countdown and other reminder kinds cannot be paused.");
+    countdown.ReminderAt = now.AddMinutes(1);
+    countdown.ReminderState = ReminderState.Triggered;
+    Assert(!TodoPlanner.ToggleCountdownPause(countdown, now), "An already triggered reminder cannot be paused.");
+    countdown.ReminderState = ReminderState.Scheduled;
+    Assert(TodoPlanner.ToggleCountdownPause(countdown, now), "An active legacy countdown should pause.");
+    Assert(!TodoPlanner.ToggleCountdownPause(countdown, DateTimeOffset.MaxValue) &&
+           !TodoPlanner.TryDelay(countdown, now, long.MaxValue) &&
+           countdown.CountdownPauseRemaining == TimeSpan.FromMinutes(1) && countdown.ReminderAt is null,
+        "Overflow should leave the paused countdown intact.");
+
+    var snapshot = new NoteSnapshot { TodoGroups = [group], TodoItems = [countdown] };
+    ItemLifecycle.MoveTodoTreeToTrash(snapshot.TodoItems, countdown, now);
+    var restoredSnapshot = snapshot.Clone();
+    restoredSnapshot.Normalize();
+    var restored = restoredSnapshot.TodoItems.Single();
+    Assert(!TodoPlanner.ToggleCountdownPause(restored, now) && !TodoPlanner.TryDelay(restored, now, 60),
+        "A trashed countdown cannot be resumed or extended.");
+    ItemLifecycle.RestoreTodoTree(restoredSnapshot, restored);
+    Assert(TodoPlanner.ToggleCountdownPause(restored, now) && restored.ReminderAt == now.AddMinutes(1),
+        "Restoring a trashed countdown should make its original remainder available again.");
+
+    var cleared = countdown.Clone();
+    TodoPlanner.ClearReminder(cleared);
+    Assert(cleared.CountdownPauseRemaining is null, "Clearing a reminder should clear its pause.");
+    var completed = countdown.Clone();
+    TodoPlanner.SetCompleted(completed, true, now);
+    Assert(completed.CountdownPauseRemaining is null && !TodoPlanner.ToggleCountdownPause(completed, now),
+        "Completing a countdown should clear its pause.");
+    var rescheduled = countdown.Clone();
+    TodoPlanner.Schedule(rescheduled, now.AddMinutes(5), ReminderLevel.Strong);
+    Assert(rescheduled.CountdownPauseRemaining is null, "Explicit scheduling should clear a prior pause.");
+
+    alarm.CountdownPauseRemaining = TimeSpan.FromMinutes(1);
+    alarm.Normalize();
+    Assert(alarm.CountdownPauseRemaining is null && alarm.ReminderAt == now.AddMinutes(1),
+        "Normalization should discard foreign pause data without changing valid reminders.");
     return Task.CompletedTask;
 }
 
@@ -741,6 +864,8 @@ static async Task TestStore()
         snapshot.Settings.RememberFavoriteTextColor("#6B5BD2");
         snapshot.Settings.CountdownDurationPresetsSeconds = [0, 15, 60, 90, 120, 180, 240];
         snapshot.Settings.AlarmDurationPresetsSeconds = [3661];
+        snapshot.Settings.CountdownQuickDelaySeconds = [];
+        snapshot.Settings.AlarmQuickDelaySeconds = [15, 30, 90, 180, 600, 900, 1800];
         snapshot.Notes[0].GroupId = snapshot.Groups[0].Id;
         snapshot.TodoGroups.Add(new TodoGroup
         {
@@ -776,6 +901,13 @@ static async Task TestStore()
         Assert(legacy.TodoItems.Single().Kind == TodoCreationKind.Todo &&
                legacy.Settings.CountdownDurationPresetsSeconds.Count == 0 && legacy.Settings.AlarmDurationPresetsSeconds.Count == 0,
             "Existing data without creation kinds or presets should load as ordinary todos with empty presets.");
+        Assert(legacy.Settings.CountdownQuickDelaySeconds.SequenceEqual(AppSettings.GetDefaultQuickDelaySeconds(TodoCreationKind.Countdown)) &&
+               legacy.Settings.AlarmQuickDelaySeconds.SequenceEqual(AppSettings.GetDefaultQuickDelaySeconds(TodoCreationKind.Alarm)),
+            "Missing quick delay properties should use defaults.");
+        await File.WriteAllTextAsync(legacyPath, """{"Settings":{"CountdownQuickDelaySeconds":null,"AlarmQuickDelaySeconds":[]}}""");
+        var nullAndEmpty = (await new JsonNoteStore(legacyPath).LoadAsync()).Settings;
+        Assert(nullAndEmpty.CountdownQuickDelaySeconds.SequenceEqual(AppSettings.GetDefaultQuickDelaySeconds(TodoCreationKind.Countdown)) &&
+               nullAndEmpty.AlarmQuickDelaySeconds.Count == 0, "Null should use defaults and an explicit empty list should remain empty.");
 
         await store.SaveAsync(snapshot);
         var loaded = await store.LoadAsync();
@@ -792,6 +924,9 @@ static async Task TestStore()
         Assert(loaded.Settings.CountdownDurationPresetsSeconds.SequenceEqual([15, 60, 90, 120, 180]) &&
                loaded.Settings.AlarmDurationPresetsSeconds.SequenceEqual([3661]),
             "Duration presets should round-trip in order, capped independently to five positive values.");
+        Assert(loaded.Settings.CountdownQuickDelaySeconds.Count == 0 &&
+               loaded.Settings.AlarmQuickDelaySeconds.SequenceEqual([15, 30, 90, 180, 600, 900, 1800]),
+            "Quick delay presets should round-trip both empty and above the creation preset limit.");
         Assert(loaded.TodoGroups.Count == 1 && loaded.TodoItems.Count == 1 &&
                loaded.TodoItems[0].GroupId == loaded.TodoGroups[0].Id &&
                loaded.TodoItems[0].Kind == TodoCreationKind.Alarm &&

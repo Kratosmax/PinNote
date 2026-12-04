@@ -10,7 +10,7 @@ using PinNote.Infrastructure;
 
 namespace PinNote.Windows;
 
-internal readonly record struct TodoReminderSelection(DateTimeOffset? Due, ReminderLevel Level);
+internal readonly record struct TodoReminderSelection(DateTimeOffset? Due, ReminderLevel Level, long? CountdownDurationSeconds = null);
 
 internal static class TodoDialogs
 {
@@ -51,7 +51,7 @@ internal static class TodoDialogs
         Action? onPresetsChanged = null) =>
         ShowReminderDialog(owner, title, initial, initialLevel, allowClear, kind, settings, onPresetsChanged);
 
-    public static (string Title, DateTimeOffset Due, ReminderLevel Level)? PromptForNewReminder(
+    public static (string Title, DateTimeOffset Due, ReminderLevel Level, long? CountdownDurationSeconds)? PromptForNewReminder(
         Window owner,
         TodoCreationKind kind,
         AppSettings settings,
@@ -75,7 +75,7 @@ internal static class TodoDialogs
         var selection = ShowReminderDialog(owner, $"新建{name}", null, ReminderLevel.Normal,
             allowClear: false, kind: kind, settings: settings, onPresetsChanged: onPresetsChanged, titleInput: titleInput);
         return selection is { Due: { } due } reminder
-            ? (string.IsNullOrWhiteSpace(titleInput.Text) ? name : titleInput.Text.Trim(), due, reminder.Level)
+            ? (string.IsNullOrWhiteSpace(titleInput.Text) ? name : titleInput.Text.Trim(), due, reminder.Level, reminder.CountdownDurationSeconds)
             : null;
     }
 
@@ -90,7 +90,9 @@ internal static class TodoDialogs
         Action? onPresetsChanged,
         TextBox? titleInput = null)
     {
-        var now = DateTime.Now;
+        var anchor = ToWholeSecond(DateTimeOffset.Now);
+        var now = anchor.LocalDateTime;
+        var anchorReset = false;
         var value = initial?.LocalDateTime ?? (kind switch
         {
             TodoCreationKind.Countdown => now.AddMinutes(1),
@@ -129,7 +131,9 @@ internal static class TodoDialogs
         {
             AddQuickAction(quickActions, "当前时间", () =>
             {
-                editor.SetValue(DateTime.Now);
+                anchor = ToWholeSecond(DateTimeOffset.Now);
+                anchorReset = true;
+                editor.SetValue(anchor.LocalDateTime);
                 error.Text = string.Empty;
             });
             AddQuickAction(quickActions, "+4分钟", () => AddDuration(TimeSpan.FromMinutes(4)));
@@ -222,9 +226,12 @@ internal static class TodoDialogs
                 return;
             }
             DateTimeOffset due;
+            var timeChanged = initial is null || ToWholeSecond(initial.Value).LocalDateTime != selected;
             try
             {
-                due = new DateTimeOffset(DateTime.SpecifyKind(selected, DateTimeKind.Local));
+                due = !timeChanged && initial is { } existing
+                    ? existing
+                    : new DateTimeOffset(DateTime.SpecifyKind(selected, DateTimeKind.Local));
             }
             catch (ArgumentException)
             {
@@ -235,7 +242,10 @@ internal static class TodoDialogs
                 : strong.IsChecked == true ? ReminderLevel.Strong
                 : ultra.IsChecked == true ? ReminderLevel.Ultra
                 : ReminderLevel.Normal;
-            dialog.Tag = new TodoReminderSelection(due, selectedLevel);
+            long? duration = countdown && (anchorReset || timeChanged)
+                ? TodoPlanner.GetCountdownDurationSeconds(due, anchor)
+                : null;
+            dialog.Tag = new TodoReminderSelection(due, selectedLevel, duration);
             dialog.DialogResult = true;
         };
         buttons.Children.Add(cancel); buttons.Children.Add(accept);
@@ -244,7 +254,16 @@ internal static class TodoDialogs
         return dialog.ShowDialog() == true && dialog.Tag is TodoReminderSelection selection ? selection : null;
     }
 
-    public static bool Confirm(Window owner, string title, string message, bool danger = false)
+    private static DateTimeOffset ToWholeSecond(DateTimeOffset value) =>
+        new(value.Ticks - value.Ticks % TimeSpan.TicksPerSecond, value.Offset);
+
+    public static bool Confirm(Window owner, string title, string message, bool danger = false) =>
+        ShowMessage(owner, title, message, danger, dismissOnly: false);
+
+    internal static void ShowNotice(Window owner, string title, string message) =>
+        ShowMessage(owner, title, message, danger: false, dismissOnly: true);
+
+    private static bool ShowMessage(Window owner, string title, string message, bool danger, bool dismissOnly)
     {
         var dialog = Create(owner, title, 440, 215);
         var panel = CreatePanel();
@@ -253,7 +272,7 @@ internal static class TodoDialogs
         var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         panel.Children.Add(text);
-        var buttons = ButtonRow(dialog, () => true, 1, "取消", danger ? "删除" : "确定");
+        var buttons = ButtonRow(dialog, () => true, 1, dismissOnly ? null : "取消", danger ? "删除" : "确定");
         if (danger && buttons.Children[1] is Button accept) accept.SetResourceReference(Control.BackgroundProperty, "DangerBrush");
         panel.Children.Add(buttons);
         SetContent(dialog, panel);
@@ -280,7 +299,7 @@ internal static class TodoDialogs
     private static Window Create(Window owner, string title, double width, double height)
     {
         var dialog = new Window { Owner = owner, Title = title, Width = width, Height = height, WindowStartupLocation = WindowStartupLocation.CenterOwner, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, MinWidth = 420, MinHeight = 230, ShowInTaskbar = false };
-        dialog.SetResourceReference(Control.BackgroundProperty, "SurfaceRaisedBrush");
+        dialog.SetResourceReference(Control.BackgroundProperty, "CardBrush");
         return dialog;
     }
 
@@ -290,10 +309,21 @@ internal static class TodoDialogs
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        var header = new Grid { Background = new SolidColorBrush(Color.FromArgb(12, 0, 0, 0)) };
+        var header = new Grid();
+        header.SetResourceReference(Panel.BackgroundProperty, "MutedSurfaceBrush");
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
-        header.Children.Add(new TextBlock { Text = dialog.Title, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 8, 0) });
+        var title = new TextBlock
+        {
+            Text = dialog.Title,
+            FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            ToolTip = dialog.Title,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(16, 0, 8, 0)
+        };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        header.Children.Add(title);
         var close = new Button { Content = "\uE711", ToolTip = "关闭" };
         close.SetResourceReference(FrameworkElement.StyleProperty, "IconButtonStyle");
         close.Click += (_, _) => dialog.Close();
@@ -305,23 +335,38 @@ internal static class TodoDialogs
         layout.Children.Add(content);
         var surface = new Border
         {
-            Background = (Brush)Application.Current.FindResource("SurfaceRaisedBrush"),
-            BorderBrush = (Brush)Application.Current.FindResource("BorderBrush"),
             BorderThickness = new Thickness(1),
             Child = layout
         };
+        surface.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+        surface.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
         dialog.Content = surface;
-        dialog.Loaded += (_, _) => NativeMethods.ApplyBackdrop(dialog, surface, ((App)Application.Current).MaterialEnabled, 235);
+        dialog.ContentRendered += (_, _) => UiMotion.SlideIn(layout, 8, 270);
+        dialog.Loaded += (_, _) =>
+        {
+            var result = NativeMethods.ApplyBackdrop(dialog, surface, ((App)Application.Current).MaterialEnabled, 235);
+            if (!result.Applied)
+            {
+                dialog.SetResourceReference(Control.BackgroundProperty, "CardBrush");
+                surface.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+            }
+        };
     }
     private static Grid CreatePanel() => new() { Margin = new Thickness(22, 20, 22, 18) };
 
-    private static StackPanel ButtonRow(Window dialog, Func<bool> canAccept, int row, string cancelText = "取消", string acceptText = "确定")
+    private static StackPanel ButtonRow(Window dialog, Func<bool> canAccept, int row, string? cancelText = "取消", string acceptText = "确定")
     {
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var cancel = StyledButton(cancelText, false); cancel.IsCancel = true;
+        if (cancelText is not null)
+        {
+            var cancel = StyledButton(cancelText, false);
+            cancel.IsCancel = true;
+            buttons.Children.Add(cancel);
+        }
         var accept = StyledButton(acceptText, true); accept.IsDefault = true; accept.Margin = new Thickness(8, 0, 0, 0);
+        accept.IsCancel = cancelText is null;
         accept.Click += (_, _) => { if (canAccept()) dialog.DialogResult = true; };
-        buttons.Children.Add(cancel); buttons.Children.Add(accept);
+        buttons.Children.Add(accept);
         Grid.SetRow(buttons, row);
         return buttons;
     }
@@ -352,7 +397,7 @@ internal static class TodoDialogs
         return button;
     }
 
-    private static string FormatDuration(TimeSpan duration, bool countdown)
+    internal static string FormatDuration(TimeSpan duration, bool countdown)
     {
         var parts = new List<string>(3);
         var minutes = countdown ? (int)duration.TotalMinutes : duration.Minutes;
@@ -365,32 +410,66 @@ internal static class TodoDialogs
         return "+" + string.Concat(parts);
     }
 
-    private static List<int>? PromptForDurationPresets(Window owner, bool countdown, IReadOnlyList<int> presets)
+    internal static List<int>? PromptForDurationPresets(Window owner, bool countdown, IReadOnlyList<int> presets,
+        IReadOnlyList<int>? defaults = null)
     {
-        var dialog = Create(owner, countdown ? "倒计时快捷时长" : "闹钟快捷时长", 460, 320);
+        var mode = countdown ? "倒计时" : "闹钟";
+        var dialog = Create(owner, mode + (defaults is null ? "快捷时长" : "快捷延期"), 460, 320);
         dialog.SizeToContent = SizeToContent.Height;
         var panel = CreatePanel();
         var units = countdown ? new[] { "分钟", "秒" } : new[] { "小时", "分钟", "秒" };
-        foreach (var unit in units)
-        {
-            panel.ColumnDefinitions.Add(new ColumnDefinition());
-            var heading = new TextBlock { Text = unit, Margin = new Thickness(0, 0, 8, 4) };
-            heading.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-            Grid.SetColumn(heading, panel.ColumnDefinitions.Count - 1);
-            panel.Children.Add(heading);
-        }
-        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var rows = new StackPanel();
+        var fields = new List<(Grid Row, TextBox[] Inputs, Button Delete)>();
+        var add = StyledButton("新增时长", false);
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 20, Margin = new Thickness(0, 8, 0, 4) };
+        error.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
 
-        var fields = new List<TextBox[]>();
-        for (var index = 0; index < AppSettings.MaxReminderDurationPresets; index++)
+        Grid CreateRow()
         {
-            var row = panel.RowDefinitions.Count;
-            panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var seconds = index < presets.Count ? presets[index] : 0;
-            int[] parts = countdown ? [seconds / 60, seconds % 60] : [seconds / 3600, seconds / 60 % 60, seconds % 60];
+            var row = new Grid();
+            foreach (var unit in units)
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
+            return row;
+        }
+
+        var content = new StackPanel();
+        panel.Children.Add(content);
+        var headings = CreateRow();
+        for (var column = 0; column < units.Length; column++)
+        {
+            var label = new TextBlock { Text = units[column], Margin = new Thickness(0, 0, 8, 6) };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+            Grid.SetColumn(label, column);
+            headings.Children.Add(label);
+        }
+        // Keep the heading aligned with the fields when the vertical scrollbar appears.
+        headings.Margin = new Thickness(0, 0, SystemParameters.VerticalScrollBarWidth, 0);
+        content.Children.Add(headings);
+        content.Children.Add(new ScrollViewer
+        {
+            Content = rows,
+            MaxHeight = Math.Clamp(SystemParameters.WorkArea.Height - 210, 100, 310),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Visible,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        });
+
+        void UpdateFieldNames(int first = 0)
+        {
+            for (var index = first; index < fields.Count; index++)
+            {
+                for (var column = 0; column < units.Length; column++)
+                    System.Windows.Automation.AutomationProperties.SetName(fields[index].Inputs[column], $"时长 {index + 1}，{units[column]}");
+                System.Windows.Automation.AutomationProperties.SetName(fields[index].Delete, $"删除时长 {index + 1}");
+            }
+        }
+
+        TextBox AddSlot(int seconds)
+        {
+            var row = CreateRow();
+            var parts = DurationParts(seconds, countdown);
             var inputs = new TextBox[units.Length];
-            for (var column = 0; column < units.Length; column++)
+            for (var column = 0; column < inputs.Length; column++)
             {
                 var input = new TextBox
                 {
@@ -400,52 +479,91 @@ internal static class TodoDialogs
                     Padding = new Thickness(8, 0, 8, 0),
                     Margin = new Thickness(0, 0, 8, 6)
                 };
-                System.Windows.Automation.AutomationProperties.SetName(input, $"时长 {row}，{units[column]}");
-                Grid.SetRow(input, row);
+                input.TextChanged += (_, _) => error.Text = string.Empty;
                 Grid.SetColumn(input, column);
-                panel.Children.Add(input);
+                row.Children.Add(input);
                 inputs[column] = input;
             }
-            fields.Add(inputs);
 
             var delete = StyledButton("删除", false);
             delete.Margin = new Thickness(0, 0, 0, 6);
             delete.Click += (_, _) =>
             {
-                foreach (var input in inputs)
-                    input.Clear();
-                inputs[0].Focus();
+                error.Text = string.Empty;
+                if (defaults is null)
+                {
+                    foreach (var input in inputs) input.Clear();
+                    inputs[0].Focus();
+                    return;
+                }
+
+                var index = fields.FindIndex(field => field.Row == row);
+                fields.RemoveAt(index);
+                rows.Children.Remove(row);
+                UpdateFieldNames(index);
+                var next = index < fields.Count ? fields[index].Inputs[0] : (Control)add;
+                next.Focus();
             };
-            Grid.SetRow(delete, row);
             Grid.SetColumn(delete, units.Length);
-            panel.Children.Add(delete);
+            row.Children.Add(delete);
+            rows.Children.Add(row);
+            fields.Add((row, inputs, delete));
+            UpdateFieldNames(fields.Count - 1);
+            return inputs[0];
         }
 
-        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 20, Margin = new Thickness(0, 2, 0, 4) };
-        error.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
-        Grid.SetRow(error, panel.RowDefinitions.Count);
-        Grid.SetColumnSpan(error, panel.ColumnDefinitions.Count);
-        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        panel.Children.Add(error);
+        if (defaults is null)
+        {
+            for (var index = 0; index < AppSettings.MaxReminderDurationPresets; index++)
+                AddSlot(index < presets.Count ? presets[index] : 0);
+        }
+        else
+        {
+            foreach (var seconds in presets) AddSlot(seconds);
+            var commands = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            add.Click += (_, _) =>
+            {
+                var input = AddSlot(0);
+                input.Focus();
+                input.BringIntoView();
+            };
+            commands.Children.Add(add);
+            var reset = StyledButton("恢复默认", false);
+            reset.Margin = new Thickness(8, 0, 0, 0);
+            reset.Click += (_, _) =>
+            {
+                rows.Children.Clear();
+                fields.Clear();
+                foreach (var seconds in defaults) AddSlot(seconds);
+                error.Text = string.Empty;
+            };
+            commands.Children.Add(reset);
+            content.Children.Add(commands);
+        }
 
+        content.Children.Add(error);
         List<int>? result = null;
         var buttons = ButtonRow(dialog, () =>
         {
             var next = new List<int>();
-            foreach (var inputs in fields)
+            foreach (var (_, inputs, _) in fields)
             {
                 if (inputs.All(input => string.IsNullOrWhiteSpace(input.Text)))
-                    continue;
+                {
+                    if (defaults is null) continue;
+                    error.Text = "请输入快捷时长，或删除这一项。";
+                    inputs[0].Focus();
+                    return false;
+                }
 
                 long seconds = 0;
                 for (var column = 0; column < inputs.Length; column++)
                 {
-                    var input = inputs[column];
                     var max = column == 0 ? int.MaxValue : 59;
-                    if (!TryPart(input.Text, max, out var part))
+                    if (!TryPart(inputs[column].Text, max, out var part))
                     {
                         error.Text = $"请输入有效的{units[column]}。";
-                        input.Focus();
+                        inputs[column].Focus();
                         return false;
                     }
                     seconds = seconds * 60 + part;
@@ -460,19 +578,22 @@ internal static class TodoDialogs
             }
             result = next;
             return true;
-        }, panel.RowDefinitions.Count, acceptText: "保存");
-        Grid.SetColumnSpan(buttons, panel.ColumnDefinitions.Count);
-        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        panel.Children.Add(buttons);
+        }, 0, acceptText: "保存");
+        content.Children.Add(buttons);
         SetContent(dialog, panel);
         return dialog.ShowDialog() == true ? result : null;
     }
+
+
+    private static int[] DurationParts(int seconds, bool countdown) =>
+        countdown ? [seconds / 60, seconds % 60] : [seconds / 3600, seconds / 60 % 60, seconds % 60];
     private static RadioButton LevelButton(string text, string toolTip, bool selected)
     {
         var button = new RadioButton { Content = text, ToolTip = toolTip, IsChecked = selected };
         button.SetResourceReference(FrameworkElement.StyleProperty, "ReminderLevelOptionStyle");
         button.Checked += (_, _) =>
         {
+            if (!UiMotion.Enabled) return;
             var scale = new ScaleTransform(0.96, 0.96);
             button.RenderTransformOrigin = new Point(0.5, 0.5);
             button.RenderTransform = scale;

@@ -27,18 +27,18 @@ public sealed class TodoCreationButton : Button
         [
             AddChoice(panel, TodoCreationKind.Todo, "\uE73A"),
             AddChoice(panel, TodoCreationKind.Countdown, "\uE916"),
-            AddChoice(panel, TodoCreationKind.Alarm, "\uE823")
+            AddChoice(panel, TodoCreationKind.Alarm, "\uEA8F")
         ];
         _surface = new Border
         {
             Child = panel,
-            MinWidth = 128,
-            Padding = new Thickness(4),
-            CornerRadius = new CornerRadius(6),
+            MinWidth = 156,
+            Padding = new Thickness(6),
+            CornerRadius = new CornerRadius(10),
             BorderThickness = new Thickness(1)
         };
-        _surface.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush");
-        _surface.SetResourceReference(Border.BorderBrushProperty, "BorderBrush");
+        _surface.SetResourceReference(Border.BackgroundProperty, "CardBrush");
+        _surface.SetResourceReference(Border.BorderBrushProperty, "DividerBrush");
         _closeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
         _closeTimer.Tick += (_, _) =>
         {
@@ -53,6 +53,7 @@ public sealed class TodoCreationButton : Button
             CustomPopupPlacementCallback = PlaceMenu,
             AllowsTransparency = true
         };
+        _menu.Opened += (_, _) => UiMotion.SlideIn(_surface, 5, 185);
         MouseEnter += (_, _) => { _closeTimer.Stop(); _menu.IsOpen = true; };
         MouseLeave += (_, _) => _closeTimer.Start();
         _surface.MouseEnter += (_, _) => _closeTimer.Stop();
@@ -103,10 +104,11 @@ public sealed class TodoCreationButton : Button
         var button = new Button
         {
             Content = content,
-            Padding = new Thickness(8, 0, 8, 0),
+            Padding = new Thickness(12, 0, 8, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(0, 1, 0, 1)
         };
-        button.SetResourceReference(StyleProperty, "SecondaryButtonStyle");
+        button.SetResourceReference(StyleProperty, "QuietButtonStyle");
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) =>
         {

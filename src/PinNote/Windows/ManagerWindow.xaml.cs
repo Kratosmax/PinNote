@@ -1,13 +1,14 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using PinNote.Core.Models;
 using PinNote.Core.Reminders;
 using PinNote.Infrastructure;
@@ -27,13 +28,29 @@ public sealed partial class ManagerWindow : Window
     private readonly Action<TodoGroup, bool> _setTodoGroupVisibility;
     private readonly Action _changed;
     private readonly Func<SettingsPanel> _createSettingsPanel;
-    private readonly ObservableCollection<NoteRow> _noteRows = [];
-    private readonly ObservableCollection<TodoRow> _todoRows = [];
-    private readonly ObservableCollection<OverviewRow> _overviewRows = [];
-    private readonly ObservableCollection<GroupChoice> _groupChoices = [];
+    private readonly ResettableRows<NoteRow> _noteRows = [];
+    private readonly ResettableRows<TodoRow> _todoRows = [];
+    private readonly ResettableRows<OverviewRow> _overviewRows = [];
+    private readonly ResettableRows<GroupFilter> _groups = [];
+    private readonly ResettableRows<GroupChoice> _groupChoices = [];
+    private readonly Dictionary<Guid, (string Rtf, string Plain)> _noteText = [];
+    private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private GroupFilter? _lastNoteGroup;
+    private GroupFilter? _lastTodoGroup;
+    private bool _updatingGroupList;
+    private bool _updatingSearchScope;
+    private bool _refreshingNoteBatch;
+
+    public static readonly DependencyProperty IsCompactLayoutProperty = DependencyProperty.Register(
+        nameof(IsCompactLayout), typeof(bool), typeof(ManagerWindow), new PropertyMetadata(false));
+
+    public bool IsCompactLayout => (bool)GetValue(IsCompactLayoutProperty);
     private readonly HashSet<Guid> _selectedNotes = [];
     private readonly HashSet<Guid> _selectedTodos = [];
-    private readonly Dictionary<Guid, int> _completionGenerations = [];
+    private readonly Dictionary<Guid, long> _completionGenerations = [];
+    private long _nextCompletionGeneration;
+    private bool _todayMode = true;
+    private int _workspaceIndex;
     private bool _todoMode;
     private OverviewMode _overviewMode;
     private bool _noteMultiSelect;
@@ -54,12 +71,26 @@ public sealed partial class ManagerWindow : Window
         _deleteNote = deleteNote;
         _duplicateNote = duplicateNote;
         _restoreNote = restoreNote;
-        _purgeNote = purgeNote;
+        _purgeNote = note =>
+        {
+            purgeNote(note);
+            _noteText.Remove(note.Id);
+        };
         _setTodoGroupVisibility = setTodoGroupVisibility;
         _changed = changed;
         _createSettingsPanel = createSettingsPanel;
         CreateTodoButton.KindSelected += CreateTodoInSelectedGroup;
+        TodayCreateButton.KindSelected += CreateTodayTodo;
+        TodayView.EditTodoRequested += EditTodoReminder;
+        TodayView.ToggleTodoRequested += ToggleTodayTodo;
+        TodayView.AddChildRequested += AddChildTodo;
+        TodayView.OpenNoteRequested += _openNote;
+        TodayView.QuickDelayRequested += ApplyTodoQuickDelay;
+        TodayView.ToggleCountdownPauseRequested += ToggleCountdownPause;
+        TodayView.OpenNotesRequested += ShowNoteMode;
         DataContext = this;
+        _searchTimer.Tick += (_, _) => ApplySearch();
+        GroupList.ItemsSource = _groups;
         NoteList.ItemsSource = _noteRows;
         TodoList.ItemsSource = _todoRows;
         OverviewList.ItemsSource = _overviewRows;
@@ -81,9 +112,15 @@ public sealed partial class ManagerWindow : Window
 
     public IReadOnlyList<GroupChoice> GroupChoices => _groupChoices;
 
-    public Visibility NoteSelectionVisibility => _noteMultiSelect ? Visibility.Visible : Visibility.Collapsed;
+    public static readonly DependencyProperty NoteSelectionVisibilityProperty = DependencyProperty.Register(
+        nameof(NoteSelectionVisibility), typeof(Visibility), typeof(ManagerWindow), new PropertyMetadata(Visibility.Collapsed));
 
-    public Visibility TodoSelectionVisibility => _todoMultiSelect ? Visibility.Visible : Visibility.Collapsed;
+    public static readonly DependencyProperty TodoSelectionVisibilityProperty = DependencyProperty.Register(
+        nameof(TodoSelectionVisibility), typeof(Visibility), typeof(ManagerWindow), new PropertyMetadata(Visibility.Collapsed));
+
+    public Visibility NoteSelectionVisibility => (Visibility)GetValue(NoteSelectionVisibilityProperty);
+
+    public Visibility TodoSelectionVisibility => (Visibility)GetValue(TodoSelectionVisibilityProperty);
 
     public void AllowCloseAndClose()
     {
@@ -93,21 +130,27 @@ public sealed partial class ManagerWindow : Window
 
     internal void SelectNotesForVisualQa()
     {
+        ShowNoteMode();
         SetNoteMultiSelect(true);
         foreach (var row in _noteRows.Take(2))
         {
             row.IsSelected = true;
             _selectedNotes.Add(row.Note.Id);
         }
-        NoteList.Items.Refresh();
         UpdateNoteBatchState();
     }
 
+    internal void ShowTodayModeForVisualQa() => ShowTodayMode();
     internal void ShowTodoModeForVisualQa() => SwitchMode(todoMode: true);
     public void ShowNoteMode() => SwitchMode(todoMode: false);
     public void ShowTodoMode() => SwitchMode(todoMode: true);
     public void CreateTodo()
     {
+        if (_todayMode)
+        {
+            CreateTodayTodo(TodoCreationKind.Todo);
+            return;
+        }
         SwitchMode(todoMode: true);
         CreateTodoInSelectedGroup(TodoCreationKind.Todo);
     }
@@ -120,7 +163,6 @@ public sealed partial class ManagerWindow : Window
             row.IsSelected = true;
             _selectedTodos.Add(row.Item.Id);
         }
-        TodoList.Items.Refresh();
         UpdateTodoBatchState();
     }
 
@@ -132,7 +174,7 @@ public sealed partial class ManagerWindow : Window
     {
         SearchBox.Text = string.Empty;
         SearchFilterCombo.SelectedIndex = 1;
-        ShowOverview(OverviewMode.UnifiedSearch);
+        if (_overviewMode != OverviewMode.UnifiedSearch) ShowOverview(OverviewMode.UnifiedSearch);
     }
 
     internal void ShowReminderCenterForVisualQa()
@@ -150,19 +192,30 @@ public sealed partial class ManagerWindow : Window
     public void ShowSettingsMode() => SettingsMode_Click(this, new RoutedEventArgs());
     private void SettingsMode_Click(object sender, RoutedEventArgs e)
     {
+        _searchTimer.Stop();
+        SetWorkspaceSelection(3);
+        if (SettingsPanelControl.Visibility == Visibility.Visible) return;
+        var returnToToday = _todayMode;
+        SetTodayLayout(false);
         _overviewMode = OverviewMode.None;
-        _todoMode = false;
-        NoteModeButton.IsChecked = false; TodoModeButton.IsChecked = false; SettingsModeButton.IsChecked = true;
+        SidebarTitle.Text = "设置分类";
         NotePanel.Visibility = Visibility.Collapsed; TodoPanel.Visibility = Visibility.Collapsed;
         OverviewPanel.Visibility = Visibility.Collapsed; SettingsPanelControl.Visibility = Visibility.Visible;
         GroupList.Visibility = Visibility.Collapsed; SettingsNavPanel.Visibility = Visibility.Visible;
         OverviewNavPanel.Visibility = Visibility.Collapsed; AddGroupButton.Visibility = Visibility.Collapsed;
         SearchBox.Visibility = Visibility.Collapsed; SearchFilterCombo.Visibility = Visibility.Collapsed;
         TodoWindowButton.Visibility = Visibility.Collapsed; CreateItemButton.Visibility = Visibility.Collapsed;
+        SearchToolbar.Visibility = Visibility.Collapsed;
+        GroupActions.Visibility = Visibility.Collapsed;
         PageTitle.Text = "设置";
         var panel = _createSettingsPanel();
-        panel.CancelRequested += (_, _) => SwitchMode(todoMode: false);
+        panel.CancelRequested += (_, _) =>
+        {
+            if (returnToToday) ShowTodayMode();
+            else ShowNoteMode();
+        };
         SettingsPanelControl.Content = panel;
+        UiMotion.FadeIn(SettingsPanelControl);
     }
     private void SettingsNavGeneral_Click(object sender, RoutedEventArgs e) => ScrollSettings("general");
     private void SettingsNavShortcuts_Click(object sender, RoutedEventArgs e) => ScrollSettings("shortcuts");
@@ -186,47 +239,216 @@ public sealed partial class ManagerWindow : Window
         Hide();
     }
 
+    private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!e.WidthChanged) return;
+        UpdateWorkspaceLayout(e.NewSize.Width);
+    }
+
+    private void UpdateWorkspaceLayout(double width)
+    {
+        var narrow = width < 760;
+        var compact = width < 960;
+        SetValue(IsCompactLayoutProperty, compact);
+        var showSidebar = !_todayMode && !narrow;
+        Sidebar.Visibility = showSidebar ? Visibility.Visible : Visibility.Collapsed;
+        SidebarColumn.Width = new GridLength(showSidebar ? compact ? 168 : 200 : 0);
+        WorkspaceBrand.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        var inset = narrow ? 12 : compact ? 16 : 24;
+        MainContent.Margin = new Thickness(inset, 16, inset, 12);
+    }
+
+    private void SetTodayLayout(bool today)
+    {
+        if (!today) TodayCreateButton.TryCloseMenu();
+        _todayMode = today;
+        TodayView.Visibility = today ? Visibility.Visible : Visibility.Collapsed;
+        TodayCreateButton.Visibility = today ? Visibility.Visible : Visibility.Hidden;
+        PageHeading.Visibility = today ? Visibility.Collapsed : Visibility.Visible;
+        UpdateWorkspaceLayout(ManagerLayout.ActualWidth > 0 ? ManagerLayout.ActualWidth : Width);
+    }
+
+    private void SetWorkspaceSelection(int index)
+    {
+        var changed = _workspaceIndex != index;
+        _workspaceIndex = index;
+        TodayModeButton.IsChecked = index == 0;
+        NoteModeButton.IsChecked = index == 1;
+        TodoModeButton.IsChecked = index == 2;
+        SettingsModeButton.IsChecked = index == 3;
+        var selected = index switch
+        {
+            0 => TodayModeButton,
+            1 => NoteModeButton,
+            2 => TodoModeButton,
+            3 => SettingsModeButton,
+            _ => null
+        };
+        if (changed && IsLoaded && selected is not null) UiMotion.FadeIn(selected, 170);
+    }
+
+    private void NavigationMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = NavigationMenuButton, Placement = PlacementMode.Bottom };
+
+        void Add(ItemsControl parent, string header, RoutedEventHandler action, bool selected = false, bool enabled = true)
+        {
+            var item = new MenuItem { Header = header, IsCheckable = selected, IsChecked = selected, IsEnabled = enabled };
+            item.Click += action;
+            parent.Items.Add(item);
+        }
+
+        Add(menu, "统一搜索", UnifiedSearch_Click, _overviewMode == OverviewMode.UnifiedSearch);
+        Add(menu, "提醒中心", ReminderCenter_Click, _overviewMode == OverviewMode.ReminderCenter);
+        Add(menu, "回收站", RecycleBin_Click, _overviewMode == OverviewMode.RecycleBin);
+
+        if (SettingsPanelControl.Visibility == Visibility.Visible)
+        {
+            var anchors = new MenuItem { Header = "跳到设置区段" };
+            Add(anchors, "常规", SettingsNavGeneral_Click);
+            Add(anchors, "快捷键", SettingsNavShortcuts_Click);
+            Add(anchors, "网络", SettingsNavNetwork_Click);
+            Add(anchors, "更新", SettingsNavUpdates_Click);
+            menu.Items.Add(anchors);
+        }
+        else if (!_todayMode && _overviewMode == OverviewMode.None)
+        {
+            var groups = new MenuItem { Header = "分组" };
+            foreach (var group in _groups)
+                Add(groups, group.Name, (_, _) => GroupList.SelectedItem = group, Equals(GroupList.SelectedItem, group));
+            if (_groups.Count > 0) groups.Items.Add(new Separator());
+            Add(groups, (string)AddGroupButton.Content, AddGroup_Click);
+            var hasGroup = GroupList.SelectedItem is GroupFilter { Id: not null };
+            Add(groups, "重命名分组", RenameGroup_Click, enabled: hasGroup);
+            Add(groups, "删除分组", DeleteGroup_Click, enabled: hasGroup);
+            menu.Items.Add(groups);
+        }
+
+        menu.IsOpen = true;
+    }
+
+    private void OpenRowMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: FrameworkElement { ContextMenu: { } menu } } button) return;
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+        e.Handled = true;
+    }
+
+    private void RowMenu_Closed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu) return;
+        menu.Dispatcher.InvokeAsync(() =>
+        {
+            if (menu.IsOpen) return;
+            menu.ClearValue(ContextMenu.PlacementTargetProperty);
+            menu.ClearValue(ContextMenu.PlacementProperty);
+        }, DispatcherPriority.Background);
+    }
+
     public void RefreshAll()
     {
+        if (_refreshingNoteBatch || SettingsPanelControl.Visibility == Visibility.Visible) return;
+        _searchTimer.Stop();
+        if (_todayMode)
+        {
+            RefreshToday();
+            return;
+        }
         if (_overviewMode != OverviewMode.None)
         {
             RefreshOverview();
             return;
         }
-        var selectedId = (GroupList.SelectedItem as GroupFilter)?.Id;
-        BuildGroupList(selectedId);
+        BuildGroupList(_todoMode ? _lastTodoGroup : _lastNoteGroup);
         ApplyFilter();
     }
 
-    private void BuildGroupList(Guid? selectedId)
+    private void RefreshToday()
     {
-        GroupList.Items.Clear();
-        _groupChoices.Clear();
+        var focused = TodayView.IsKeyboardFocusWithin ? Keyboard.FocusedElement as UIElement : null;
+        TodayView.Refresh(_snapshot, GetNoteText);
+        if (focused is null) return;
+
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!_todayMode || !IsActive || (focused.IsVisible && IsAncestorOf(focused))) return;
+            var current = Keyboard.FocusedElement;
+            if (current is null || ReferenceEquals(current, this) || ReferenceEquals(current, focused))
+                TodayModeButton.Focus();
+        }, DispatcherPriority.Input);
+    }
+
+    private void BuildGroupList(GroupFilter? selected)
+    {
+        var groups = new List<GroupFilter>();
         if (_todoMode)
         {
-            foreach (var group in _snapshot.TodoGroups.OrderBy(group => group.SortOrder).ThenBy(group => group.Name))
-                GroupList.Items.Add(new GroupFilter(group.Id, false, group.Name));
-            GroupList.SelectedItem = GroupList.Items.Cast<GroupFilter>().FirstOrDefault(item => item.Id == selectedId)
-                ?? GroupList.Items.Cast<GroupFilter>().FirstOrDefault();
-            return;
+            groups.AddRange(_snapshot.TodoGroups.OrderBy(group => group.SortOrder).ThenBy(group => group.Name)
+                .Select(group => new GroupFilter(group.Id, false, group.Name)));
+        }
+        else
+        {
+            var noteGroups = _snapshot.Groups.OrderBy(group => group.SortOrder).ThenBy(group => group.Name).ToArray();
+            groups.Add(new GroupFilter(null, false, "全部便签"));
+            groups.Add(new GroupFilter(null, true, "未分组"));
+            groups.AddRange(noteGroups.Select(group => new GroupFilter(group.Id, false, group.Name)));
+
+            var choices = new List<GroupChoice> { new(null, "未分组") };
+            choices.AddRange(noteGroups.Select(group => new GroupChoice(group.Id, group.Name)));
+            var target = (BatchGroupCombo.SelectedItem as GroupChoice)?.Id;
+            if (!_groupChoices.SequenceEqual(choices)) _groupChoices.ReplaceWith(choices);
+            BatchGroupCombo.SelectedItem = _groupChoices.FirstOrDefault(choice => choice.Id == target) ?? _groupChoices[0];
         }
 
-        _groupChoices.Add(new GroupChoice(null, "\u672a\u5206\u7ec4"));
-        foreach (var group in _snapshot.Groups.OrderBy(group => group.SortOrder).ThenBy(group => group.Name))
-            _groupChoices.Add(new GroupChoice(group.Id, group.Name));
+        _updatingGroupList = true;
+        try
+        {
+            if (!_groups.SequenceEqual(groups)) _groups.ReplaceWith(groups);
+            GroupList.SelectedItem = _groups.FirstOrDefault(group => group.Id == selected?.Id &&
+                group.IsUngrouped == (selected?.IsUngrouped ?? false)) ?? _groups.FirstOrDefault();
+        }
+        finally
+        {
+            _updatingGroupList = false;
+        }
+        RememberGroup();
+    }
 
-        GroupList.Items.Add(new GroupFilter(null, false, "\u5168\u90e8\u4fbf\u7b7e"));
-        GroupList.Items.Add(new GroupFilter(null, true, "\u672a\u5206\u7ec4"));
-        foreach (var group in _snapshot.Groups.OrderBy(group => group.SortOrder).ThenBy(group => group.Name))
-            GroupList.Items.Add(new GroupFilter(group.Id, false, group.Name));
-        GroupList.SelectedItem = GroupList.Items.Cast<GroupFilter>()
-            .FirstOrDefault(item => item.Id == selectedId && !item.IsUngrouped) ?? GroupList.Items[0];
-        BatchGroupCombo.SelectedIndex = 0;
+    private void RememberGroup()
+    {
+        var group = GroupList.SelectedItem as GroupFilter;
+        if (_todoMode) _lastTodoGroup = group; else _lastNoteGroup = group;
+        RenameGroupButton.IsEnabled = DeleteGroupButton.IsEnabled = TodoWindowButton.IsEnabled = CreateTodoButton.IsEnabled
+            = group?.Id is not null;
     }
 
     private void ApplyFilter()
     {
         if (_todoMode) ApplyTodoFilter(); else ApplyNoteFilter();
+    }
+
+    private void ApplySearch()
+    {
+        _searchTimer.Stop();
+        if (_todayMode || SettingsPanelControl.Visibility == Visibility.Visible) return;
+        if (_overviewMode == OverviewMode.None) ApplyFilter();
+        else RefreshOverview();
+    }
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        SearchBox.Focus();
+        ApplySearch();
+    }
+
+    private void SetEmptyState(TextBlock text, Button clear, string emptyMessage, string scope)
+    {
+        var searching = !string.IsNullOrWhiteSpace(SearchBox.Text);
+        text.Text = searching ? $"“{scope}”中没有匹配的结果。" : emptyMessage;
+        clear.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ApplyNoteFilter()
@@ -237,64 +459,144 @@ public sealed partial class ManagerWindow : Window
             note.DeletedAt is null &&
             (filter.IsUngrouped ? note.GroupId is null : filter.Id is null || note.GroupId == filter.Id) &&
             (query.Length == 0 || note.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-             PlainText(note).Contains(query, StringComparison.CurrentCultureIgnoreCase)))
+             GetNoteText(note).Contains(query, StringComparison.CurrentCultureIgnoreCase)))
             .OrderByDescending(note => note.ModifiedAt).ToArray();
 
         _selectedNotes.IntersectWith(notes.Select(note => note.Id));
-        _noteRows.Clear();
-        foreach (var note in notes)
-            _noteRows.Add(new NoteRow(note, PlainText(note), _selectedNotes.Contains(note.Id)));
+        var now = DateTimeOffset.Now;
+        UpdateRows(NoteList, _noteRows, notes, row => row.Note.Id, note => note.Id,
+            note => new NoteRow(note, GetNoteText, _selectedNotes.Contains(note.Id), now),
+            (row, note) => row.Update(note, _selectedNotes.Contains(note.Id), now));
         PageTitle.Text = filter.Name;
-        NoteCountText.Text = $"{_noteRows.Count} \u5f20\u4fbf\u7b7e";
+        NoteCountText.Text = $"{notes.Length} 张便签";
+        SetEmptyState(NoteEmptyText, NoteClearSearchButton, "此分组暂无便签。", filter.Name);
         UpdateNoteBatchState();
     }
 
     private void ApplyTodoFilter()
     {
+        if (_todayMode || !_todoMode || _overviewMode != OverviewMode.None || SettingsPanelControl.Visibility == Visibility.Visible) return;
         if (GroupList.SelectedItem is not GroupFilter { Id: { } groupId } filter)
         {
-            _todoRows.Clear();
-            PageTitle.Text = "\u5f85\u529e";
-            TodoCountText.Text = "\u8bf7\u5148\u65b0\u5efa\u5f85\u529e\u5206\u7ec4";
+            _selectedTodos.Clear();
+            ReplaceRows(TodoList, _todoRows, [], row => row.Item.Id);
+            PageTitle.Text = "待办";
+            TodoCountText.Text = "0 项待办";
+            SetEmptyState(TodoEmptyText, TodoClearSearchButton, "请先新建待办分组。", "待办");
             UpdateTodoBatchState();
             return;
         }
 
-        var items = _snapshot.TodoItems.Where(item => item.GroupId == groupId && item.DeletedAt is null).ToArray();
+        var items = _snapshot.TodoItems.Where(item => item.GroupId == groupId && item.DeletedAt is null)
+            .OrderBy(item => item.SortOrder).ThenBy(item => item.Title).ToArray();
         var query = SearchBox.Text.Trim();
         HashSet<Guid>? visible = null;
         if (query.Length > 0)
         {
-            visible = items.Where(item => item.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase))
-                .Select(item => item.Id).ToHashSet();
+            visible = [];
             var byId = items.ToDictionary(item => item.Id);
-            foreach (var id in visible.ToArray())
+            foreach (var item in items)
             {
-                var parentId = byId[id].ParentId;
-                while (parentId is { } current && byId.TryGetValue(current, out var parent) && visible.Add(current))
-                    parentId = parent.ParentId;
+                if (!item.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase)) continue;
+                for (var ancestor = item; visible.Add(ancestor.Id);)
+                {
+                    if (ancestor.ParentId is not { } parentId || !byId.TryGetValue(parentId, out var parent)) break;
+                    ancestor = parent;
+                }
             }
         }
 
-        _selectedTodos.IntersectWith(visible ?? items.Select(item => item.Id));
-        _todoRows.Clear();
-        var children = items.Where(item => item.ParentId is not null)
-            .GroupBy(item => item.ParentId!.Value)
-            .ToDictionary(group => group.Key, group => group.OrderBy(item => item.SortOrder).ThenBy(item => item.Title).ToArray());
-        foreach (var root in items.Where(item => item.ParentId is null).OrderBy(item => item.SortOrder).ThenBy(item => item.Title))
-            AppendTodoRows(root, 0, children, visible);
+        var rows = new List<(TodoItem Item, int Depth)>(items.Length);
+        var children = items.ToLookup(item => item.ParentId);
+        var stack = new Stack<(TodoItem Item, int Depth)>(children[null].Reverse().Select(item => (item, 0)));
+        while (stack.TryPop(out var entry))
+        {
+            if (visible is not null && !visible.Contains(entry.Item.Id)) continue;
+            rows.Add(entry);
+            foreach (var child in children[entry.Item.Id].Reverse()) stack.Push((child, entry.Depth + 1));
+        }
 
+        _selectedTodos.IntersectWith(rows.Select(row => row.Item.Id));
+        var now = DateTimeOffset.Now;
+        UpdateRows(TodoList, _todoRows, rows, row => row.Item.Id, entry => entry.Item.Id,
+            entry => new TodoRow(entry.Item, entry.Depth, _selectedTodos.Contains(entry.Item.Id), now),
+            (row, entry) => row.Update(entry.Item, entry.Depth, _selectedTodos.Contains(entry.Item.Id), now));
         PageTitle.Text = filter.Name;
-        TodoCountText.Text = $"{items.Length} \u9879\u5f85\u529e \u00b7 \u5df2\u5b8c\u6210 {items.Count(item => item.IsCompleted)} \u9879";
+        TodoCountText.Text = $"{items.Length} 项待办 · 已完成 {items.Count(item => item.IsCompleted)} 项";
+        SetEmptyState(TodoEmptyText, TodoClearSearchButton, "此分组暂无待办。", filter.Name);
         UpdateTodoBatchState();
     }
 
-    private void AppendTodoRows(TodoItem item, int depth, IReadOnlyDictionary<Guid, TodoItem[]> children, IReadOnlySet<Guid>? visible)
+    private string GetNoteText(NoteDocument note)
     {
-        if (visible is null || visible.Contains(item.Id))
-            _todoRows.Add(new TodoRow(item, depth, _selectedTodos.Contains(item.Id)));
-        if (!children.TryGetValue(item.Id, out var descendants)) return;
-        foreach (var child in descendants) AppendTodoRows(child, depth + 1, children, visible);
+        if (_noteText.TryGetValue(note.Id, out var cached) && cached.Rtf == note.RtfContent) return cached.Plain;
+        var plain = PlainText(note);
+        _noteText[note.Id] = (note.RtfContent, plain);
+        return plain;
+    }
+
+    private static void UpdateRows<TRow, TEntry, TKey>(ListBox list, ResettableRows<TRow> source,
+        IReadOnlyList<TEntry> entries, Func<TRow, TKey> rowKey, Func<TEntry, TKey> entryKey,
+        Func<TEntry, TRow> create, Action<TRow, TEntry> update)
+        where TRow : class where TKey : struct, IEquatable<TKey>
+    {
+        if (source.Count == entries.Count)
+        {
+            var index = 0;
+            while (index < entries.Count && rowKey(source[index]).Equals(entryKey(entries[index]))) index++;
+            if (index == entries.Count)
+            {
+                for (index = 0; index < entries.Count; index++) update(source[index], entries[index]);
+                return;
+            }
+        }
+
+        var rows = new TRow[entries.Count];
+        for (var index = 0; index < rows.Length; index++) rows[index] = create(entries[index]);
+        ReplaceRows(list, source, rows, rowKey);
+    }
+
+    private static void ReplaceRows<T, TKey>(ListBox list, ResettableRows<T> source, IReadOnlyList<T> rows, Func<T, TKey> id)
+        where T : class where TKey : struct, IEquatable<TKey>
+    {
+        if (source.Count == 0 && rows.Count == 0) return;
+
+        var scroll = list.Template?.FindName("PART_ScrollViewer", list) as ScrollViewer;
+        var offset = scroll is null ? 0 : (int)scroll.VerticalOffset;
+        TKey? anchor = scroll is not null && offset < source.Count ? id(source[offset]) : null;
+        TKey? selected = list.SelectedItem is T selection ? id(selection) : null;
+        var focused = Keyboard.FocusedElement as DependencyObject;
+        TKey? focusedId = focused is not null &&
+            ItemsControl.ContainerFromElement(list, focused) is ListBoxItem { Content: T focusedRow } ? id(focusedRow) : null;
+
+        source.ReplaceWith(rows);
+        if (anchor is null && selected is null && focusedId is null) return;
+
+        var restoreOffset = anchor is null;
+        T? restoreFocus = default;
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var row = rows[index];
+            var rowId = id(row);
+            if (anchor is { } anchorId && rowId.Equals(anchorId))
+            {
+                scroll?.ScrollToVerticalOffset(index);
+                restoreOffset = true;
+            }
+            if (selected is { } selectedId && rowId.Equals(selectedId)) list.SelectedItem = row;
+            if (focusedId is { } focusId && rowId.Equals(focusId)) restoreFocus = row;
+        }
+        if (!restoreOffset && scroll is not null) scroll.ScrollToVerticalOffset(Math.Min(offset, Math.Max(0, rows.Count - 1)));
+        if (restoreFocus is { } target)
+        {
+            list.Dispatcher.InvokeAsync(() =>
+            {
+                var current = Keyboard.FocusedElement;
+                if (list.IsVisible && (current is null || ReferenceEquals(current, focused) || ReferenceEquals(current, list)) &&
+                    list.ItemContainerGenerator.ContainerFromItem(target) is ListBoxItem container)
+                    container.Focus();
+            }, DispatcherPriority.Loaded);
+        }
     }
 
     private static string PlainText(NoteDocument note)
@@ -315,26 +617,47 @@ public sealed partial class ManagerWindow : Window
         }
     }
 
+    private void TodayMode_Click(object sender, RoutedEventArgs e) => ShowTodayMode();
+
+    private void ShowTodayMode()
+    {
+        var entering = !_todayMode;
+        _overviewMode = OverviewMode.None;
+        SetTodayLayout(true);
+        SetWorkspaceSelection(0);
+        NotePanel.Visibility = TodoPanel.Visibility = OverviewPanel.Visibility = Visibility.Collapsed;
+        SettingsPanelControl.Visibility = SearchToolbar.Visibility = Visibility.Collapsed;
+        RefreshAll();
+        if (entering) UiMotion.SlideIn(TodayView);
+    }
+
     private void NoteMode_Click(object sender, RoutedEventArgs e) => SwitchMode(false);
     private void TodoMode_Click(object sender, RoutedEventArgs e) => SwitchMode(true);
 
     private void SwitchMode(bool todoMode)
     {
+        _searchTimer.Stop();
+        var panel = todoMode ? TodoPanel : NotePanel;
+        var entering = panel.Visibility != Visibility.Visible;
+        SetTodayLayout(false);
+        SetWorkspaceSelection(todoMode ? 2 : 1);
         _overviewMode = OverviewMode.None;
-        SettingsModeButton.IsChecked = false; SettingsPanelControl.Visibility = Visibility.Collapsed;
+        SidebarTitle.Text = "分组";
+        SearchToolbar.Visibility = Visibility.Visible;
+        GroupActions.Visibility = Visibility.Visible;
+        SettingsPanelControl.Visibility = Visibility.Collapsed;
         SettingsNavPanel.Visibility = Visibility.Collapsed; OverviewNavPanel.Visibility = Visibility.Visible;
         OverviewPanel.Visibility = Visibility.Collapsed; GroupList.Visibility = Visibility.Visible;
         AddGroupButton.Visibility = Visibility.Visible; SearchBox.Visibility = Visibility.Visible;
         SearchFilterCombo.Visibility = Visibility.Visible;
         CreateItemButton.Visibility = todoMode ? Visibility.Collapsed : Visibility.Visible;
         _todoMode = todoMode;
-        NoteModeButton.IsChecked = !todoMode;
-        TodoModeButton.IsChecked = todoMode;
         NotePanel.Visibility = todoMode ? Visibility.Collapsed : Visibility.Visible;
         TodoPanel.Visibility = todoMode ? Visibility.Visible : Visibility.Collapsed;
         TodoWindowButton.Visibility = todoMode ? Visibility.Visible : Visibility.Collapsed;
-        if (SearchFilterCombo.SelectedItem is not SearchFilterOption { Filter: SearchFilter.CurrentView })
-            SearchFilterCombo.SelectedIndex = 0;
+        _updatingSearchScope = true;
+        SearchFilterCombo.SelectedIndex = 0;
+        _updatingSearchScope = false;
         if (todoMode) SetNoteMultiSelect(false); else SetTodoMultiSelect(false);
         AddGroupButton.Content = todoMode ? "+ 待办分组" : "+ 新建分组";
         SearchBox.ToolTip = todoMode ? "搜索待办标题" : "搜索标题或正文";
@@ -344,27 +667,46 @@ public sealed partial class ManagerWindow : Window
             _changed();
         }
         RefreshAll();
+        if (entering) UiMotion.FadeIn(panel);
     }
 
     private void SearchFilter_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (SearchFilterCombo.SelectedItem is not SearchFilterOption option) return;
+        if (_updatingSearchScope || SearchFilterCombo.SelectedItem is not SearchFilterOption option) return;
+        _searchTimer.Stop();
         if (option.Filter == SearchFilter.CurrentView)
         {
+            if (_todayMode) return;
             if (_overviewMode == OverviewMode.UnifiedSearch) SwitchMode(_todoMode);
             else ApplyFilter();
             return;
         }
-        ShowOverview(OverviewMode.UnifiedSearch);
+        if (_overviewMode == OverviewMode.UnifiedSearch) RefreshOverview();
+        else ShowOverview(OverviewMode.UnifiedSearch);
     }
 
     private void ReminderCenter_Click(object sender, RoutedEventArgs e) => ShowOverview(OverviewMode.ReminderCenter);
     private void RecycleBin_Click(object sender, RoutedEventArgs e) => ShowOverview(OverviewMode.RecycleBin);
 
+    private void UnifiedSearch_Click(object sender, RoutedEventArgs e)
+    {
+        _updatingSearchScope = true;
+        if (SearchFilterCombo.SelectedIndex <= 0) SearchFilterCombo.SelectedIndex = 1;
+        _updatingSearchScope = false;
+        ShowOverview(OverviewMode.UnifiedSearch);
+        SearchBox.Focus();
+    }
+
     private void ShowOverview(OverviewMode mode)
     {
+        _searchTimer.Stop();
+        var entering = OverviewPanel.Visibility != Visibility.Visible || _overviewMode != mode;
+        SetTodayLayout(false);
+        SetWorkspaceSelection(-1);
         _overviewMode = mode;
-        NoteModeButton.IsChecked = false; TodoModeButton.IsChecked = false; SettingsModeButton.IsChecked = false;
+        SidebarTitle.Text = "工作区";
+        SearchToolbar.Visibility = Visibility.Visible;
+        GroupActions.Visibility = Visibility.Collapsed;
         NotePanel.Visibility = Visibility.Collapsed; TodoPanel.Visibility = Visibility.Collapsed;
         SettingsPanelControl.Visibility = Visibility.Collapsed; OverviewPanel.Visibility = Visibility.Visible;
         GroupList.Visibility = Visibility.Collapsed; SettingsNavPanel.Visibility = Visibility.Collapsed;
@@ -380,27 +722,30 @@ public sealed partial class ManagerWindow : Window
         };
         SearchBox.ToolTip = "搜索便签和待办";
         RefreshOverview();
+        if (entering) UiMotion.FadeIn(OverviewPanel);
     }
 
     private void RefreshOverview()
     {
-        _overviewRows.Clear();
+        var rows = new List<OverviewEntry>();
         var now = DateTimeOffset.Now;
         var query = SearchBox.Text.Trim();
         var filter = (SearchFilterCombo.SelectedItem as SearchFilterOption)?.Filter ?? SearchFilter.All;
 
         if (_overviewMode == OverviewMode.RecycleBin)
         {
-            foreach (var note in _snapshot.Notes.Where(note => note.DeletedAt is not null && Matches(note.Title, PlainText(note), query))
+            foreach (var note in _snapshot.Notes.Where(note => note.DeletedAt is not null && (query.Length == 0 || note.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+                                 GetNoteText(note).Contains(query, StringComparison.CurrentCultureIgnoreCase)))
                          .OrderByDescending(note => note.DeletedAt))
-                _overviewRows.Add(OverviewRow.ForTrash(note, $"删除于 {note.DeletedAt!.Value.LocalDateTime:yyyy-MM-dd HH:mm}"));
+                rows.Add(new OverviewEntry(note, null, "可恢复", $"删除于 {note.DeletedAt!.Value.LocalDateTime:yyyy-MM-dd HH:mm}", true));
             foreach (var todo in _snapshot.TodoItems.Where(item => item.DeletedAt is not null && Matches(item.Title, string.Empty, query))
                          .OrderByDescending(item => item.DeletedAt))
-                _overviewRows.Add(OverviewRow.ForTrash(todo, $"删除于 {todo.DeletedAt!.Value.LocalDateTime:yyyy-MM-dd HH:mm}"));
+                rows.Add(new OverviewEntry(null, todo, "包含其子级时会一并恢复", $"删除于 {todo.DeletedAt!.Value.LocalDateTime:yyyy-MM-dd HH:mm}", true));
         }
         else
         {
-            var notes = _snapshot.Notes.Where(note => note.DeletedAt is null && Matches(note.Title, PlainText(note), query));
+            var notes = _snapshot.Notes.Where(note => note.DeletedAt is null && (query.Length == 0 || note.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+                                 GetNoteText(note).Contains(query, StringComparison.CurrentCultureIgnoreCase)));
             var todos = _snapshot.TodoItems.Where(item => item.DeletedAt is null && Matches(item.Title, string.Empty, query));
             if (_overviewMode == OverviewMode.ReminderCenter)
             {
@@ -428,16 +773,30 @@ public sealed partial class ManagerWindow : Window
             }
 
             foreach (var note in notes.OrderByDescending(note => note.ReminderAt ?? note.ModifiedAt))
-                _overviewRows.Add(OverviewRow.ForActive(note, PlainText(note), ReminderStatus(note.ReminderAt, note.IsOverdue(now))));
+                rows.Add(new OverviewEntry(note, null, null, ReminderStatus(note.ReminderAt, note.IsOverdue(now)), false));
+            var groupNames = _snapshot.TodoGroups.ToLookup(group => group.Id, group => group.Name);
             foreach (var todo in todos.OrderByDescending(item => item.ReminderAt ?? item.CompletedAt ?? DateTimeOffset.MinValue))
             {
-                var groupName = _snapshot.TodoGroups.FirstOrDefault(group => group.Id == todo.GroupId)?.Name ?? "待办";
-                var status = todo.IsCompleted ? "已完成" : ReminderStatus(todo.ReminderAt, todo.IsOverdue(now));
-                _overviewRows.Add(OverviewRow.ForActive(todo, groupName, status));
+                var groupName = groupNames[todo.GroupId].FirstOrDefault() ?? "待办";
+                var status = todo.IsCompleted ? "已完成" : todo.CountdownPauseRemaining is { } remaining
+                    ? PausedCountdownText(remaining) : ReminderStatus(todo.ReminderAt, todo.IsOverdue(now));
+                rows.Add(new OverviewEntry(null, todo, groupName, status, false));
             }
         }
 
-        OverviewCountText.Text = $"{_overviewRows.Count} 项";
+        UpdateRows(OverviewList, _overviewRows, rows, row => row.Key, entry => entry.Key,
+            entry => new OverviewRow(entry, GetNoteText), (row, entry) => row.Update(entry));
+        OverviewCountText.Text = $"{rows.Count} 项";
+        var scope = _overviewMode == OverviewMode.UnifiedSearch && SearchFilterCombo.SelectedItem is SearchFilterOption option
+            ? option.Name
+            : PageTitle.Text;
+        var emptyMessage = _overviewMode switch
+        {
+            OverviewMode.RecycleBin => "回收站为空。",
+            OverviewMode.ReminderCenter => "暂无提醒。",
+            _ => $"“{scope}”暂无结果。"
+        };
+        SetEmptyState(OverviewEmptyText, OverviewClearSearchButton, emptyMessage, scope);
     }
 
     private static bool Matches(string title, string body, string query) =>
@@ -446,6 +805,12 @@ public sealed partial class ManagerWindow : Window
 
     private static string ReminderStatus(DateTimeOffset? due, bool overdue) =>
         due is null ? "未设置提醒" : $"{(overdue ? "已逾期 · " : string.Empty)}{due.Value.LocalDateTime:MM-dd HH:mm:ss}";
+
+    private static string PausedCountdownText(TimeSpan remaining)
+    {
+        var seconds = (long)Math.Ceiling(remaining.TotalSeconds);
+        return $"已暂停 · 剩余 {seconds / 3600:00}:{seconds / 60 % 60:00}:{seconds % 60:00}";
+    }
 
     private void OverviewOpen_Click(object sender, RoutedEventArgs e)
     {
@@ -498,8 +863,21 @@ public sealed partial class ManagerWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && SearchBox.IsVisible)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Enter && ReferenceEquals(Keyboard.FocusedElement, SearchBox))
+        {
+            ApplySearch();
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Escape) return;
-        if (CreateTodoButton.TryCloseMenu())
+        if (TodayCreateButton.TryCloseMenu() || CreateTodoButton.TryCloseMenu())
         {
             e.Handled = true;
             return;
@@ -518,6 +896,7 @@ public sealed partial class ManagerWindow : Window
     private void SetNoteMultiSelect(bool enabled)
     {
         _noteMultiSelect = enabled;
+        SetValue(NoteSelectionVisibilityProperty, enabled ? Visibility.Visible : Visibility.Collapsed);
         NoteBatchActions.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         NoteMultiSelectButton.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
         if (!enabled)
@@ -525,13 +904,13 @@ public sealed partial class ManagerWindow : Window
             _selectedNotes.Clear();
             foreach (var row in _noteRows) row.IsSelected = false;
         }
-        NoteList.Items.Refresh();
         UpdateNoteBatchState();
     }
 
     private void SetTodoMultiSelect(bool enabled)
     {
         _todoMultiSelect = enabled;
+        SetValue(TodoSelectionVisibilityProperty, enabled ? Visibility.Visible : Visibility.Collapsed);
         TodoBatchActions.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         TodoMultiSelectButton.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
         if (!enabled)
@@ -539,22 +918,35 @@ public sealed partial class ManagerWindow : Window
             _selectedTodos.Clear();
             foreach (var row in _todoRows) row.IsSelected = false;
         }
-        TodoList.Items.Refresh();
         UpdateTodoBatchState();
     }
 
-    private void GroupList_SelectionChanged(object sender, SelectionChangedEventArgs e) => ApplyFilter();
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) { if (_overviewMode == OverviewMode.None) ApplyFilter(); else RefreshOverview(); }
+    private void GroupList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingGroupList || !ReferenceEquals(e.Source, GroupList)) return;
+        RememberGroup();
+        ApplySearch();
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (ClearSearchButton is null) return;
+        ClearSearchButton.Visibility = SearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _searchTimer.Stop();
+        _searchTimer.Start();
+    }
 
     private void CreateItem_Click(object sender, RoutedEventArgs e)
     {
-        var note = _createNote();
-        if (GroupList.SelectedItem is GroupFilter { Id: { } noteGroupId })
+        WithNoteRefreshSuspended(() =>
         {
-            note.GroupId = noteGroupId;
-            _changed();
-        }
-        RefreshAll();
+            var note = _createNote();
+            if (GroupList.SelectedItem is GroupFilter { Id: { } noteGroupId })
+            {
+                note.GroupId = noteGroupId;
+                _changed();
+            }
+        });
     }
 
     private void CreateTodoInSelectedGroup(TodoCreationKind kind)
@@ -565,6 +957,22 @@ public sealed partial class ManagerWindow : Window
         ApplyTodoFilter();
     }
 
+    private void CreateTodayTodo(TodoCreationKind kind)
+    {
+        var group = _snapshot.TodoGroups.FirstOrDefault(group => group.Id == _lastTodoGroup?.Id)
+            ?? _snapshot.TodoGroups.OrderBy(group => group.SortOrder).ThenBy(group => group.Name).FirstOrDefault()
+            ?? new TodoGroup { Name = "我的待办", IsHidden = true };
+        if (!TodoCreation.TryAdd(this, _snapshot, group.Id, kind, _changed)) return;
+        if (!_snapshot.TodoGroups.Contains(group))
+        {
+            group.SortOrder = _snapshot.TodoGroups.Count;
+            _snapshot.TodoGroups.Add(group);
+        }
+        _lastTodoGroup = new GroupFilter(group.Id, false, group.Name);
+        _changed();
+        RefreshTodoWorkspace();
+    }
+
     private void OpenNote_Click(object sender, RoutedEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is NoteRow row) _openNote(row.Note);
@@ -572,20 +980,41 @@ public sealed partial class ManagerWindow : Window
 
     private void NoteList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (NoteList.SelectedItem is NoteRow row) _openNote(row.Note);
+        if (e.OriginalSource is not DependencyObject source ||
+            HasInteractiveAncestor(source, NoteList) ||
+            ItemsControl.ContainerFromElement(NoteList, source) is not ListBoxItem { Content: NoteRow row }) return;
+        _openNote(row.Note);
+        e.Handled = true;
+    }
+
+    private void NoteList_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || e.OriginalSource is not DependencyObject source ||
+            HasInteractiveAncestor(source, NoteList) || NoteList.SelectedItem is not NoteRow row) return;
+        _openNote(row.Note);
+        e.Handled = true;
+    }
+
+    private static bool HasInteractiveAncestor(DependencyObject source, ListBox list)
+    {
+        for (DependencyObject? current = source; current is not null && !ReferenceEquals(current, list);)
+        {
+            if (current is ButtonBase or ComboBox) return true;
+            current = current is Visual ? VisualTreeHelper.GetParent(current) : LogicalTreeHelper.GetParent(current);
+        }
+        return false;
     }
 
     private void ToggleVisibility_Click(object sender, RoutedEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is not NoteRow row) return;
-        _setVisibility(row.Note, row.Note.IsHidden);
-        ApplyNoteFilter();
+        WithNoteRefreshSuspended(() => _setVisibility(row.Note, row.Note.IsHidden));
     }
 
     private void DuplicateNote_Click(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).DataContext is NoteRow row) _duplicateNote(row.Note);
-        RefreshAll();
+        if (((FrameworkElement)sender).DataContext is NoteRow row)
+            WithNoteRefreshSuspended(() => _duplicateNote(row.Note));
     }
 
     private void DeleteNote_Click(object sender, RoutedEventArgs e)
@@ -593,14 +1022,13 @@ public sealed partial class ManagerWindow : Window
         if (((FrameworkElement)sender).DataContext is not NoteRow row) return;
         if (MessageBox.Show(this, $"\u786e\u5b9a\u5220\u9664\u201c{row.Note.Title}\u201d\u5417\uff1f\u6b64\u64cd\u4f5c\u65e0\u6cd5\u64a4\u9500\u3002", "\u5220\u9664\u4fbf\u7b7e",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        _deleteNote(row.Note);
-        _selectedNotes.Remove(row.Note.Id);
-        ApplyNoteFilter();
+        WithNoteRefreshSuspended(() => _deleteNote(row.Note));
     }
 
     private void RowGroup_DropDownClosed(object? sender, EventArgs e)
     {
         if (sender is not ComboBox { DataContext: NoteRow row, SelectedItem: GroupChoice choice }) return;
+        if (row.Note.GroupId == choice.Id) return;
         row.Note.GroupId = choice.Id;
         row.Note.ModifiedAt = DateTimeOffset.Now;
         _changed();
@@ -624,7 +1052,6 @@ public sealed partial class ManagerWindow : Window
             row.IsSelected = selected;
             SetMembership(_selectedNotes, row.Note.Id, selected);
         }
-        NoteList.Items.Refresh();
         UpdateNoteBatchState();
     }
 
@@ -645,8 +1072,11 @@ public sealed partial class ManagerWindow : Window
 
     private void SetSelectedNotesVisibility(bool visible)
     {
-        foreach (var note in SelectedNotes()) _setVisibility(note, visible);
-        ApplyNoteFilter();
+        var notes = SelectedNotes();
+        WithNoteRefreshSuspended(() =>
+        {
+            foreach (var note in notes) _setVisibility(note, visible);
+        });
     }
 
     private void BatchDeleteNotes_Click(object sender, RoutedEventArgs e)
@@ -654,19 +1084,31 @@ public sealed partial class ManagerWindow : Window
         var notes = SelectedNotes();
         if (notes.Count == 0 || MessageBox.Show(this, $"\u786e\u5b9a\u5220\u9664\u9009\u4e2d\u7684 {notes.Count} \u5f20\u4fbf\u7b7e\u5417\uff1f\u6b64\u64cd\u4f5c\u65e0\u6cd5\u64a4\u9500\u3002",
                 "\u6279\u91cf\u5220\u9664\u4fbf\u7b7e", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        foreach (var note in notes)
+        WithNoteRefreshSuspended(() =>
         {
-            _deleteNote(note);
-            _selectedNotes.Remove(note.Id);
+            foreach (var note in notes) _deleteNote(note);
+        });
+    }
+
+    private void WithNoteRefreshSuspended(Action update)
+    {
+        _refreshingNoteBatch = true;
+        try
+        {
+            update();
         }
-        ApplyNoteFilter();
+        finally
+        {
+            _refreshingNoteBatch = false;
+            ApplyNoteFilter();
+        }
     }
 
     private List<NoteDocument> SelectedNotes() => _snapshot.Notes.Where(note => note.DeletedAt is null && _selectedNotes.Contains(note.Id)).ToList();
 
     private void UpdateNoteBatchState()
     {
-        var count = _noteRows.Count(row => row.IsSelected);
+        var count = _selectedNotes.Count;
         NoteSelectionText.Text = $"\u5df2\u9009 {count} \u9879";
         BatchMoveButton.IsEnabled = BatchShowButton.IsEnabled = BatchHideButton.IsEnabled = BatchDeleteNotesButton.IsEnabled = count > 0;
         _updatingSelectAll = true;
@@ -693,9 +1135,10 @@ public sealed partial class ManagerWindow : Window
             _snapshot.Groups.Add(group);
             id = group.Id;
         }
+        var selected = new GroupFilter(id, false, name);
+        if (_todoMode) _lastTodoGroup = selected; else _lastNoteGroup = selected;
         _changed();
         RefreshAll();
-        GroupList.SelectedItem = GroupList.Items.Cast<GroupFilter>().First(item => item.Id == id);
     }
 
     private void RenameGroup_Click(object sender, RoutedEventArgs e)
@@ -730,8 +1173,8 @@ public sealed partial class ManagerWindow : Window
             var count = _snapshot.TodoItems.Count(item => item.GroupId == groupId);
             if (MessageBox.Show(this, $"\u5220\u9664\u5f85\u529e\u5206\u7ec4\u201c{group.Name}\u201d\u53ca\u5176\u4e2d {count} \u9879\u5f85\u529e\uff1f\u6b64\u64cd\u4f5c\u65e0\u6cd5\u64a4\u9500\u3002",
                     "\u5220\u9664\u5f85\u529e\u5206\u7ec4", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-            foreach (var item in _snapshot.TodoItems.Where(item => item.GroupId == groupId && item.DeletedAt is null).ToArray())
-                ItemLifecycle.MoveTodoTreeToTrash(_snapshot.TodoItems, item, DateTimeOffset.Now);
+            var items = _snapshot.TodoItems.Where(item => item.GroupId == groupId && item.DeletedAt is null);
+            MoveTodosToTrash(CollectTodoTrees(items), DateTimeOffset.Now);
             _snapshot.TodoGroups.Remove(group);
             _selectedTodos.Clear();
         }
@@ -750,27 +1193,29 @@ public sealed partial class ManagerWindow : Window
     private async void TodoComplete_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not CheckBox { DataContext: TodoRow row } checkBox) return;
-        var complete = checkBox.IsChecked == true;
-        var generation = _completionGenerations.TryGetValue(row.Item.Id, out var previousGeneration)
-            ? previousGeneration + 1
-            : 1;
-        _completionGenerations[row.Item.Id] = generation;
-        TodoPlanner.SetCompleted(row.Item, complete, DateTimeOffset.Now);
-        row.RefreshStatus();
+        await SetTodoCompletionAsync(row.Item, checkBox.IsChecked == true, row);
+    }
+
+    private async void ToggleTodayTodo(TodoItem item) => await SetTodoCompletionAsync(item, !item.IsCompleted);
+
+    private async Task SetTodoCompletionAsync(TodoItem item, bool complete, TodoRow? row = null)
+    {
+        if (!IsActiveTodo(item)) return;
+        var generation = ++_nextCompletionGeneration;
+        _completionGenerations[item.Id] = generation;
+        var now = DateTimeOffset.Now;
+        TodoPlanner.SetCompleted(item, complete, now);
+        if (row is not null) row.Update(item, row.Depth, row.IsSelected, now);
         _changed();
         if (complete)
         {
-            await Task.Delay(320);
-            if (!_completionGenerations.TryGetValue(row.Item.Id, out var currentGeneration)
-                || currentGeneration != generation
-                || !_snapshot.TodoItems.Contains(row.Item)
-                || !row.Item.IsCompleted)
-            {
-                return;
-            }
-            CompleteEligibleAncestors(row.Item);
+            if (row is not null && UiMotion.Enabled) await Task.Delay(180);
+            if (!_completionGenerations.TryGetValue(item.Id, out var currentGeneration) || currentGeneration != generation) return;
+            _completionGenerations.Remove(item.Id);
+            if (IsActiveTodo(item) && item.IsCompleted) CompleteEligibleAncestors(item);
         }
-        ApplyTodoFilter();
+        else _completionGenerations.Remove(item.Id);
+        RefreshTodoWorkspace();
     }
 
     private void CompleteEligibleAncestors(TodoItem item)
@@ -784,18 +1229,52 @@ public sealed partial class ManagerWindow : Window
     }
     private void AddChildTodo_Click(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).DataContext is not TodoRow parent) return;
+        if (((FrameworkElement)sender).DataContext is TodoRow parent) AddChildTodo(parent.Item);
+    }
+
+    private bool IsActiveTodo(TodoItem item) => item.DeletedAt is null && _snapshot.TodoItems.Contains(item);
+
+    private void AddChildTodo(TodoItem parent)
+    {
+        if (!IsActiveTodo(parent)) return;
         var title = PromptForName("\u65b0\u589e\u5b50\u5f85\u529e", "\u5f85\u529e\u4e8b\u9879", string.Empty);
-        if (title is null) return;
+        if (title is null || !IsActiveTodo(parent)) return;
         _snapshot.TodoItems.Add(new TodoItem
         {
-            GroupId = parent.Item.GroupId,
-            ParentId = parent.Item.Id,
+            GroupId = parent.GroupId,
+            ParentId = parent.Id,
             Title = title,
-            SortOrder = _snapshot.TodoItems.Count(item => item.ParentId == parent.Item.Id)
+            SortOrder = _snapshot.TodoItems.Count(item => item.ParentId == parent.Id)
         });
         _changed();
-        ApplyTodoFilter();
+        RefreshTodoWorkspace();
+    }
+
+    private void TodoQuickDelay_Requested(object? sender, TodoQuickDelayEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: TodoRow row }) ApplyTodoQuickDelay(row.Item, e);
+    }
+
+    private void ApplyTodoQuickDelay(TodoItem item, TodoQuickDelayEventArgs e)
+    {
+        e.RefreshAfterApply = RefreshTodoWorkspace;
+        var previous = (item.ReminderAt, item.ReminderLevel, item.ReminderState, item.LastTriggeredAt, item.CountdownPauseRemaining);
+        TodoQuickDelay.Apply(this, _snapshot, item, e, _changed);
+        if (previous != (item.ReminderAt, item.ReminderLevel, item.ReminderState, item.LastTriggeredAt, item.CountdownPauseRemaining))
+            RefreshTodoWorkspace();
+    }
+
+    private void ToggleCountdownPause(TodoItem item)
+    {
+        if (!IsActiveTodo(item) || !TodoPlanner.ToggleCountdownPause(item, DateTimeOffset.Now)) return;
+        _changed();
+        RefreshTodoWorkspace();
+    }
+
+    private void RefreshTodoWorkspace()
+    {
+        if (_todayMode || _overviewMode != OverviewMode.None) RefreshAll();
+        else ApplyTodoFilter();
     }
 
     private void RenameTodo_Click(object sender, RoutedEventArgs e)
@@ -810,10 +1289,14 @@ public sealed partial class ManagerWindow : Window
 
     private void SetTodoReminder_Click(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).DataContext is not TodoRow row ||
-            !TodoCreation.EditReminder(this, _snapshot.Settings, row.Item, _changed)) return;
+        if (((FrameworkElement)sender).DataContext is TodoRow row) EditTodoReminder(row.Item);
+    }
+
+    private void EditTodoReminder(TodoItem item)
+    {
+        if (!IsActiveTodo(item) || !TodoCreation.EditReminder(this, _snapshot.Settings, item, _changed)) return;
         _changed();
-        ApplyTodoFilter();
+        RefreshTodoWorkspace();
     }
     private void DuplicateTodo_Click(object sender, RoutedEventArgs e)
     {
@@ -853,7 +1336,6 @@ public sealed partial class ManagerWindow : Window
             row.IsSelected = selected;
             SetMembership(_selectedTodos, row.Item.Id, selected);
         }
-        TodoList.Items.Refresh();
         UpdateTodoBatchState();
     }
 
@@ -880,22 +1362,44 @@ public sealed partial class ManagerWindow : Window
     {
         var selected = SelectedTodos();
         if (selected.Count == 0) return;
-        var ids = selected.Select(item => item.Id).ToHashSet();
-        foreach (var item in selected)
-            ids.UnionWith(TodoPlanner.Descendants(_snapshot.TodoItems, item.Id).Select(descendant => descendant.Id));
-        if (MessageBox.Show(this, $"\u786e\u5b9a\u5220\u9664\u9009\u4e2d\u7684\u5f85\u529e\u53ca\u5176\u5b50\u5f85\u529e\uff0c\u5171 {ids.Count} \u9879\u5417\uff1f\u6b64\u64cd\u4f5c\u65e0\u6cd5\u64a4\u9500\u3002",
+        var items = CollectTodoTrees(selected);
+        if (MessageBox.Show(this, $"\u786e\u5b9a\u5220\u9664\u9009\u4e2d\u7684\u5f85\u529e\u53ca\u5176\u5b50\u5f85\u529e\uff0c\u5171 {items.Count} \u9879\u5417\uff1f\u6b64\u64cd\u4f5c\u65e0\u6cd5\u64a4\u9500\u3002",
                 "\u6279\u91cf\u5220\u9664\u5f85\u529e", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        foreach (var item in selected) ItemLifecycle.MoveTodoTreeToTrash(_snapshot.TodoItems, item, DateTimeOffset.Now);
-        _selectedTodos.ExceptWith(ids);
+        MoveTodosToTrash(CollectTodoTrees(selected.Where(item => item.DeletedAt is null)), DateTimeOffset.Now);
         _changed();
         ApplyTodoFilter();
+    }
+
+    private List<TodoItem> CollectTodoTrees(IEnumerable<TodoItem> roots)
+    {
+        var children = _snapshot.TodoItems.Where(item => item.DeletedAt is null).ToLookup(item => item.ParentId);
+        var pending = new Stack<TodoItem>(roots);
+        var seen = new HashSet<Guid>();
+        var items = new List<TodoItem>();
+        while (pending.TryPop(out var item))
+        {
+            if (!seen.Add(item.Id)) continue;
+            items.Add(item);
+            foreach (var child in children[item.Id]) pending.Push(child);
+        }
+        return items;
+    }
+
+    private void MoveTodosToTrash(IEnumerable<TodoItem> items, DateTimeOffset now)
+    {
+        foreach (var item in items)
+        {
+            item.DeletedAt = now;
+            TodoPlanner.Dismiss(item);
+            _selectedTodos.Remove(item.Id);
+        }
     }
 
     private List<TodoItem> SelectedTodos() => _snapshot.TodoItems.Where(item => item.DeletedAt is null && _selectedTodos.Contains(item.Id)).ToList();
 
     private void UpdateTodoBatchState()
     {
-        var count = _todoRows.Count(row => row.IsSelected);
+        var count = _selectedTodos.Count;
         TodoSelectionText.Text = $"\u5df2\u9009 {count} \u9879";
         BatchReminderButton.IsEnabled = BatchClearReminderButton.IsEnabled = BatchDeleteTodosButton.IsEnabled = count > 0;
         _updatingSelectAll = true;
@@ -937,20 +1441,94 @@ public sealed partial class ManagerWindow : Window
         public override string ToString() => Name;
     }
 
-    private sealed class NoteRow(NoteDocument note, string preview, bool selected)
+    private sealed class NoteRow(NoteDocument note, Func<NoteDocument, string> getNoteText, bool selected,
+        DateTimeOffset now) : SelectableRow(selected)
     {
-        public NoteDocument Note { get; } = note;
-        public bool IsSelected { get; set; } = selected;
-        public string Title => Note.Title;
-        public string Preview { get; } = string.IsNullOrWhiteSpace(preview) ? "\u6682\u65e0\u6b63\u6587" : preview.ReplaceLineEndings(" ");
-        public string VisibilityGlyph => Note.IsHidden ? "\uE890" : "\uE7B3";
-        public string ToggleGlyph => Note.IsHidden ? "\uE8A7" : "\uE711";
-        public Brush VisibilityBrush => Note.IsHidden ? Brushes.Gray : (Brush)Application.Current.FindResource("PrimaryBrush");
-        public string ReminderText => Note.ReminderAt is not { } due ? "\u672a\u8bbe\u7f6e"
-            : due <= DateTimeOffset.Now ? $"\u5df2\u903e\u671f \u00b7 {due.LocalDateTime:MM-dd HH:mm:ss}" : due.LocalDateTime.ToString("MM-dd HH:mm:ss");
-        public Brush ReminderBrush => Note.ReminderAt is { } due && due <= DateTimeOffset.Now
-            ? (Brush)Application.Current.FindResource("DangerBrush")
-            : (Brush)Application.Current.FindResource("TextSecondaryBrush");
+        private string _title = note.Title;
+        private Guid? _groupId = note.GroupId;
+        private bool _hidden = note.IsHidden;
+        private string _rtf = note.RtfContent;
+        private string? _preview;
+        private DateTime? _due = note.ReminderAt?.LocalDateTime;
+        private bool _overdue = note.IsOverdue(now);
+
+        public NoteDocument Note { get; private set; } = note;
+        public string Title => _title;
+        public Guid? GroupId => _groupId;
+        public string Preview => _preview ??= PreviewText(getNoteText(Note));
+        public string ToggleGlyph => _hidden ? "\uE8A7" : "\uE711";
+        public string ReminderText => _due is { } due ? $"{(_overdue ? "已逾期 · " : string.Empty)}{due:MM-dd HH:mm:ss}" : "未设置";
+        public bool IsOverdue => _overdue;
+
+        public void Update(NoteDocument current, bool isSelected, DateTimeOffset time)
+        {
+            Note = current;
+            IsSelected = isSelected;
+            SetField(ref _title, current.Title, nameof(Title));
+            SetField(ref _groupId, current.GroupId, nameof(GroupId));
+            SetField(ref _hidden, current.IsHidden, nameof(ToggleGlyph));
+
+            if (_rtf != current.RtfContent)
+            {
+                _rtf = current.RtfContent;
+                var previous = _preview;
+                _preview = null;
+                if (previous is not null && previous != Preview) OnPropertyChanged(nameof(Preview));
+            }
+
+            var due = current.ReminderAt?.LocalDateTime;
+            var overdue = current.IsOverdue(time);
+            if (_due != due || _overdue != overdue)
+            {
+                var previous = ReminderText;
+                _due = due;
+                SetField(ref _overdue, overdue, nameof(IsOverdue));
+                if (previous != ReminderText) OnPropertyChanged(nameof(ReminderText));
+            }
+        }
+    }
+
+    private static string PreviewText(string text) =>
+        string.IsNullOrWhiteSpace(text) ? "暂无正文" : text.ReplaceLineEndings(" ");
+
+    private abstract class Row : INotifyPropertyChanged
+    {
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        protected bool SetField<T>(ref T field, T value, string property)
+        {
+            if (EqualityComparer<T>.Default.Equals(field, value)) return false;
+            field = value;
+            OnPropertyChanged(property);
+            return true;
+        }
+
+        protected void OnPropertyChanged(string property) =>
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+    }
+
+    private abstract class SelectableRow(bool selected) : Row
+    {
+        private bool _isSelected = selected;
+
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set => SetField(ref _isSelected, value, nameof(IsSelected));
+        }
+    }
+
+    private sealed class ResettableRows<T> : ObservableCollection<T>
+    {
+        public void ReplaceWith(IReadOnlyList<T> rows)
+        {
+            CheckReentrancy();
+            Items.Clear();
+            foreach (var row in rows) Items.Add(row);
+            OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+            OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+            OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        }
     }
 
     private enum OverviewMode { None, UnifiedSearch, ReminderCenter, RecycleBin }
@@ -960,63 +1538,84 @@ public sealed partial class ManagerWindow : Window
         public override string ToString() => Name;
     }
 
-    private sealed class OverviewRow
+    private readonly record struct OverviewEntry(NoteDocument? Note, TodoItem? Todo, string? Subtitle, string Status, bool IsTrash)
     {
-        private OverviewRow(string kind, string title, string subtitle, string status, NoteDocument? note, TodoItem? todo, bool trash)
-        {
-            Kind = kind; Title = title; Subtitle = subtitle; Status = status; Note = note; Todo = todo; IsTrash = trash;
-        }
+        public (bool IsNote, Guid Id) Key => (Note is not null, Note?.Id ?? Todo!.Id);
+        public string Kind => Note is not null ? "便签" : TodoCreation.Label(Todo!.Kind);
+        public string Title => Note is { } note ? note.Title : Todo!.Title;
+        public string? Rtf => Subtitle is null ? Note?.RtfContent : null;
+    }
 
-        public string Kind { get; }
-        public string Title { get; }
-        public string Subtitle { get; }
-        public string Status { get; }
-        public NoteDocument? Note { get; }
-        public TodoItem? Todo { get; }
-        public bool IsTrash { get; }
-        public Brush StatusBrush => Status.StartsWith("已逾期", StringComparison.Ordinal)
-            ? (Brush)Application.Current.FindResource("DangerBrush")
-            : (Brush)Application.Current.FindResource("TextSecondaryBrush");
+    private sealed class OverviewRow(OverviewEntry entry, Func<NoteDocument, string> getNoteText) : Row
+    {
+        private OverviewEntry _entry = entry;
+        private string _kind = entry.Kind;
+        private string _title = entry.Title;
+        private string? _rtf = entry.Rtf;
+        private string? _preview;
+
+        public (bool IsNote, Guid Id) Key => _entry.Key;
+        public string Kind => _kind;
+        public string Title => _title;
+        public string Subtitle => _entry.Subtitle ?? (_preview ??= PreviewText(getNoteText(Note!)));
+        public string Status => _entry.Status;
+        public NoteDocument? Note => _entry.Note;
+        public TodoItem? Todo => _entry.Todo;
+        public bool IsTrash => _entry.IsTrash;
+        public bool IsOverdue => Status.StartsWith("已逾期", StringComparison.Ordinal);
         public Visibility OpenVisibility => IsTrash ? Visibility.Collapsed : Visibility.Visible;
         public Visibility DuplicateVisibility => IsTrash ? Visibility.Collapsed : Visibility.Visible;
         public Visibility RestoreVisibility => IsTrash ? Visibility.Visible : Visibility.Collapsed;
         public Visibility PurgeVisibility => IsTrash ? Visibility.Visible : Visibility.Collapsed;
 
-        public static OverviewRow ForActive(NoteDocument note, string subtitle, string status) =>
-            new("便签", note.Title, string.IsNullOrWhiteSpace(subtitle) ? "暂无正文" : subtitle.ReplaceLineEndings(" "), status, note, null, false);
-        public static OverviewRow ForActive(TodoItem todo, string subtitle, string status) =>
-            new("待办", todo.Title, subtitle, status, null, todo, false);
-        public static OverviewRow ForTrash(NoteDocument note, string status) =>
-            new("便签", note.Title, "可恢复", status, note, null, true);
-        public static OverviewRow ForTrash(TodoItem todo, string status) =>
-            new("待办", todo.Title, "包含其子级时会一并恢复", status, null, todo, true);
-    }
-    private sealed class TodoRow : INotifyPropertyChanged
-    {
-        public TodoRow(TodoItem item, int depth, bool selected)
+        public void Update(OverviewEntry current)
         {
-            Item = item;
-            Depth = depth;
-            IsSelected = selected;
-        }
+            var previous = _entry;
+            var wasOverdue = IsOverdue;
+            _entry = current;
+            SetField(ref _kind, current.Kind, nameof(Kind));
+            SetField(ref _title, current.Title, nameof(Title));
+            if (previous.Status != current.Status) OnPropertyChanged(nameof(Status));
+            if (wasOverdue != IsOverdue) OnPropertyChanged(nameof(IsOverdue));
+            if (previous.IsTrash != current.IsTrash)
+            {
+                OnPropertyChanged(nameof(OpenVisibility));
+                OnPropertyChanged(nameof(DuplicateVisibility));
+                OnPropertyChanged(nameof(RestoreVisibility));
+                OnPropertyChanged(nameof(PurgeVisibility));
+            }
 
-        public event PropertyChangedEventHandler? PropertyChanged;
-        public TodoItem Item { get; }
-        public int Depth { get; }
-        public Thickness Indent => new(Math.Min(Depth, 10) * 22, 0, 0, 0);
-        public string Title => Item.Title;
-        public bool IsSelected { get; set; }
-        public bool IsCompleted => Item.IsCompleted;
-        public Brush Foreground => Item.IsCompleted
-            ? (Brush)Application.Current.FindResource("TextSecondaryBrush")
-            : Item.IsOverdue(DateTimeOffset.Now)
-                ? (Brush)Application.Current.FindResource("DangerBrush")
-                : (Brush)Application.Current.FindResource("TextPrimaryBrush");
-        public string ReminderText => Item.ReminderAt is not { } due ? "未设置"
-            : $"{(Item.IsOverdue(DateTimeOffset.Now) ? "已逾期 · " : string.Empty)}{due.LocalDateTime:MM-dd HH:mm:ss} · {LevelLabel(Item.ReminderLevel)}";
-        public Brush ReminderBrush => Item.IsOverdue(DateTimeOffset.Now)
-            ? (Brush)Application.Current.FindResource("DangerBrush")
-            : (Brush)Application.Current.FindResource("TextSecondaryBrush");
+            if (previous.Subtitle != current.Subtitle || _rtf != current.Rtf)
+            {
+                _rtf = current.Rtf;
+                var priorSubtitle = previous.Subtitle ?? _preview;
+                _preview = null;
+                if (priorSubtitle is not null && priorSubtitle != Subtitle) OnPropertyChanged(nameof(Subtitle));
+            }
+        }
+    }
+
+    private sealed class TodoRow(TodoItem item, int depth, bool selected, DateTimeOffset now) : SelectableRow(selected)
+    {
+        private string _title = item.Title;
+        private int _depth = depth;
+        private TodoCreationKind _kind = item.Kind;
+        private bool _completed = item.IsCompleted;
+        private bool _overdue = item.IsOverdue(now);
+        private DateTime? _due = item.ReminderAt?.LocalDateTime;
+        private ReminderLevel _level = item.ReminderLevel;
+        private TimeSpan? _pauseRemaining = item.CountdownPauseRemaining;
+
+        public TodoItem Item { get; private set; } = item;
+        public int Depth => _depth;
+        public Thickness Indent => new(Math.Min(Depth, 3) * 16, 0, 0, 0);
+        public string Title => _title;
+        public string AccessibleTitle => Depth == 0 ? Title : $"{Title}（第 {Depth + 1} 层）";
+        public bool IsCompleted => _completed;
+        public bool IsOverdue => _overdue;
+        public string ReminderText => _pauseRemaining is { } remaining ? PausedCountdownText(remaining)
+            : _due is not { } due ? "未设置"
+            : $"{(_overdue ? "已逾期 · " : string.Empty)}{due:MM-dd HH:mm:ss} · {LevelLabel(_level)}";
 
         private static string LevelLabel(ReminderLevel level) => level switch
         {
@@ -1027,15 +1626,34 @@ public sealed partial class ManagerWindow : Window
             _ => "提醒"
         };
 
-        public void RefreshStatus()
+        public void Update(TodoItem current, int currentDepth, bool isSelected, DateTimeOffset time)
         {
-            OnPropertyChanged(nameof(IsCompleted));
-            OnPropertyChanged(nameof(Foreground));
-            OnPropertyChanged(nameof(ReminderText));
-            OnPropertyChanged(nameof(ReminderBrush));
-        }
+            Item = current;
+            IsSelected = isSelected;
+            SetField(ref _kind, current.Kind, nameof(Item));
+            var titleChanged = SetField(ref _title, current.Title, nameof(Title));
+            if (_depth != currentDepth)
+            {
+                var previous = Indent;
+                _depth = currentDepth;
+                if (previous != Indent) OnPropertyChanged(nameof(Indent));
+                titleChanged = true;
+            }
+            if (titleChanged) OnPropertyChanged(nameof(AccessibleTitle));
 
-        private void OnPropertyChanged([CallerMemberName] string? name = null) =>
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+            var due = current.ReminderAt?.LocalDateTime;
+            var overdue = current.IsOverdue(time);
+            if (_due != due || _level != current.ReminderLevel || _overdue != overdue ||
+                _pauseRemaining != current.CountdownPauseRemaining)
+            {
+                var previous = ReminderText;
+                _due = due;
+                _level = current.ReminderLevel;
+                _pauseRemaining = current.CountdownPauseRemaining;
+                SetField(ref _overdue, overdue, nameof(IsOverdue));
+                if (previous != ReminderText) OnPropertyChanged(nameof(ReminderText));
+            }
+            SetField(ref _completed, current.IsCompleted, nameof(IsCompleted));
+        }
     }
 }

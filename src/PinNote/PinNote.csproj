@@ -5,7 +5,8 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- WPF starts this process. The manifest applies DPI awareness before either WPF or tray UI initializes. -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <RootNamespace>PinNote</RootNamespace>
     <AssemblyName>PinNote</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>

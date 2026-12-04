@@ -91,6 +91,13 @@ foreach ($item in @(
     @{ Directory = $liteDirectory; Channel = $liteChannel },
     @{ Directory = $fullDirectory; Channel = $fullChannel }
 )) {
+    $previewEntry = Get-ChildItem -LiteralPath $item.Directory -Recurse -Force |
+        Where-Object { $_.Name -in @("Launch-Preview.cmd", "preview-data") } |
+        Select-Object -First 1
+    if ($previewEntry) {
+        throw "正式包目录含有预览文件：$($previewEntry.FullName)"
+    }
+
     Get-ChildItem -LiteralPath $item.Directory -Filter "*.pdb" | Remove-Item -Force
     $metadataPath = Join-Path $item.Directory "pinnote-package.json"
     dotnet run --project tools\PinNote.ReleaseTool\PinNote.ReleaseTool.csproj `

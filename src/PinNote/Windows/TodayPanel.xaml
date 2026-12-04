@@ -1,0 +1,293 @@
+<UserControl x:Class="PinNote.Windows.TodayPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:PinNote.Windows"
+             Background="{DynamicResource CanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+             UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <UserControl.Resources>
+        <RadialGradientBrush x:Key="TodayTimerGradient" GradientOrigin="0.83,0.04" Center="0.75,0.12" RadiusX="0.92" RadiusY="1.1">
+            <GradientStop Color="#724976" Offset="0" />
+            <GradientStop Color="#443056" Offset="0.55" />
+            <GradientStop Color="#312343" Offset="1" />
+        </RadialGradientBrush>
+        <SolidColorBrush x:Key="TodayTimerInk" Color="#FFF7FF" />
+        <SolidColorBrush x:Key="TodayTimerMutedInk" Color="#F0DDF5" />
+        <SolidColorBrush x:Key="TodayTimerRing" Color="#F7D3EE" />
+        <SolidColorBrush x:Key="TodayTimerTrack" Color="#48F7D3EE" />
+        <SolidColorBrush x:Key="TodayTimerInnerTrack" Color="#32F7D3EE" />
+
+        <Style x:Key="TodayDayButton" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusStyle}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="12">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsMouseOver" Value="True" />
+                        <Condition Property="IsChecked" Value="False" />
+                    </MultiTrigger.Conditions>
+                    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                </MultiTrigger>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource OnPrimaryBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="TodaySummaryButton" TargetType="Button" BasedOn="{StaticResource QuietButtonStyle}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="5,7" />
+        </Style>
+        <Style x:Key="TodayTimerButton" TargetType="Button" BasedOn="{StaticResource ActionButtonBase}">
+            <Setter Property="MinHeight" Value="38" />
+            <Setter Property="Background" Value="#22FFF1FF" />
+            <Setter Property="Foreground" Value="{StaticResource TodayTimerInk}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#46FFF1FF" /></Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="TodayExtendButton" TargetType="Button" BasedOn="{StaticResource TodayTimerButton}">
+            <Setter Property="FontFamily" Value="Segoe UI, Microsoft YaHei UI" />
+            <Setter Property="Background" Value="#F3D8EE" />
+            <Setter Property="Foreground" Value="#342345" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#FFE7F7" /></Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="TodayNoteButton" TargetType="Button" BasedOn="{StaticResource ActionButtonBase}">
+            <Setter Property="Background" Value="{DynamicResource NotePaperBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="20,16" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="20"
+                                local:UiMotion.Pressed="{Binding IsPressed, RelativeSource={RelativeSource TemplatedParent}}">
+                            <ContentPresenter Margin="{TemplateBinding Padding}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" /></Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <DataTemplate x:Key="TodayRow">
+            <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1"
+                    Background="Transparent" MinHeight="{DynamicResource TodayEntryHeight}"
+                    Padding="{DynamicResource TodayEntryPadding}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="50" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="32" />
+                        <ColumnDefinition Width="32" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding Time}" ToolTip="{Binding ExactTime}" Margin="0,0,4,0"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Consolas"
+                               FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <Button Grid.Column="1" Style="{StaticResource TodaySummaryButton}" ToolTip="{Binding AccessibleName}"
+                            AutomationProperties.Name="{Binding AccessibleName}" Click="TimelineSummary_Click">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="34" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Height="34" CornerRadius="11" VerticalAlignment="Center">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="#E6EDE3" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Kind}" Value="Countdown">
+                                                <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Kind}" Value="Alarm">
+                                                <Setter Property="Background" Value="{DynamicResource NotePaperBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" FontSize="16"
+                                           VerticalAlignment="Center" HorizontalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Completed}" Value="True">
+                                                    <Setter Property="TextDecorations" Value="Strikethrough" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="{Binding Metadata}" Margin="0,3,0,0" FontSize="13"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                    <local:TodoRowActionButton Grid.Column="2" Kind="{Binding Kind}" Visibility="{Binding ActionVisibility}"
+                                               Click="TimelineAdd_Click" QuickDelayRequested="Delay_Requested" />
+                    <CheckBox Grid.Column="3" Width="32" Height="32" HorizontalContentAlignment="Center" VerticalAlignment="Center"
+                              IsChecked="{Binding Completed, Mode=OneWay}" AutomationProperties.Name="{Binding CompletionLabel}"
+                              ToolTip="{Binding CompletionLabel}" Click="TimelineToggle_Click" />
+                    <Button Grid.Column="4" Style="{StaticResource IconButtonStyle}" Content="&#xE712;"
+                            AutomationProperties.Name="{Binding MenuLabel}" ToolTip="{Binding MenuLabel}" Click="TimelineMore_Click">
+                        <Button.ContextMenu>
+                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                <MenuItem Header="编辑" Click="TimelineEdit_Click" />
+                                <MenuItem Header="新增子待办" Click="TimelineAdd_Click" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  Focusable="False" SizeChanged="PageScroll_SizeChanged">
+        <Grid x:Name="Workspace" MaxWidth="1208" Margin="24,24,24,28">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.84*" />
+                <ColumnDefinition x:Name="LayoutGap" Width="26" />
+                <ColumnDefinition x:Name="SideColumn" Width="1*" MinWidth="265" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <StackPanel x:Name="DateHeader">
+                <TextBlock x:Name="DateLabel" Style="{StaticResource TypographySection}" FontSize="13"
+                           Foreground="{DynamicResource SelectedTextBrush}" />
+                <DockPanel x:Name="HeadingRow" Margin="0,1,0,11" LastChildFill="True">
+                    <TextBlock x:Name="Counts" DockPanel.Dock="Right" VerticalAlignment="Bottom" Margin="8,0,0,10" FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="DayHeading" Text="今天" Style="{StaticResource TypographyDisplay}" FontSize="58"
+                               FontWeight="Bold" TextTrimming="CharacterEllipsis"
+                               AutomationProperties.HeadingLevel="Level1" />
+                </DockPanel>
+                <DockPanel x:Name="DateNavigation" Margin="0,0,0,12">
+                    <Button DockPanel.Dock="Left" Style="{StaticResource IconButtonStyle}" Content="&#xE76B;" Width="24"
+                            AutomationProperties.Name="前一天" ToolTip="前一天" Click="PreviousDay_Click" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" Content="&#xE76C;" Width="24"
+                            AutomationProperties.Name="后一天" ToolTip="后一天" Click="NextDay_Click" />
+                    <Grid x:Name="DateStrip" Height="56" ClipToBounds="True" Background="Transparent"
+                          AutomationProperties.Name="选择日期" TouchDown="DateStrip_TouchDown" TouchMove="DateStrip_TouchMove"
+                          PreviewMouseLeftButtonDown="DateStrip_MouseDown" PreviewMouseMove="DateStrip_MouseMove"
+                          PreviewMouseLeftButtonUp="DateStrip_MouseUp" PreviewKeyDown="DateStrip_KeyDown"
+                          PreviewMouseWheel="DateStrip_MouseWheel" SizeChanged="DateStrip_SizeChanged">
+                        <Border x:Name="DateIndicator" HorizontalAlignment="Left" CornerRadius="12" Margin="3,0"
+                                Background="{DynamicResource PrimaryBrush}" IsHitTestVisible="False">
+                            <Border.RenderTransform><TranslateTransform x:Name="DateIndicatorOffset" /></Border.RenderTransform>
+                        </Border>
+                        <UniformGrid x:Name="DateButtons" Rows="1" Columns="7" />
+                    </Grid>
+                </DockPanel>
+                <Border Height="1" Background="{DynamicResource DividerBrush}" />
+            </StackPanel>
+
+            <Grid x:Name="Timeline" Grid.Row="1" Margin="0,20,0,0" VerticalAlignment="Top">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <DockPanel x:Name="TimelineHeading" Margin="0,0,0,6" LastChildFill="False">
+                    <TextBlock DockPanel.Dock="Left" Text="时间线" Style="{StaticResource TypographySection}"
+                               FontSize="18" AutomationProperties.HeadingLevel="Level2" />
+                    <TextBlock x:Name="TimelineDate" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="13"
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                </DockPanel>
+                <ItemsControl x:Name="TimelineRows" Grid.Row="1" ItemTemplate="{StaticResource TodayRow}" />
+                <Border x:Name="TimelineEmpty" Grid.Row="1" Margin="0,8,0,0" Padding="12,22" CornerRadius="12"
+                        BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1">
+                    <TextBlock Text="这一天还没有安排" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                </Border>
+            </Grid>
+
+            <StackPanel x:Name="Side" Grid.Column="2" Grid.RowSpan="2" VerticalAlignment="Top">
+                <Border x:Name="TimerCard" CornerRadius="24" Padding="20,16,20,20" Background="{StaticResource TodayTimerGradient}"
+                        AutomationProperties.Name="倒计时">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="TimerDialColumn" Width="0" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid x:Name="CompactDial" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <DockPanel x:Name="TimerHeading" LastChildFill="True" Margin="0,0,0,2">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="7" Height="7" Fill="{StaticResource TodayTimerRing}" Margin="0,0,8,0" />
+                                <TextBlock x:Name="TimerType" FontSize="13" Foreground="{StaticResource TodayTimerMutedInk}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock x:Name="TimerTitle" FontSize="19" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                   Foreground="{StaticResource TodayTimerInk}" />
+                        <Grid x:Name="WideDial">
+                        <Viewbox x:Name="TimerDial" Width="184" Height="184" Margin="0,14,0,16">
+                            <Grid Width="180" Height="180">
+                                <Ellipse Margin="3" Stroke="{StaticResource TodayTimerTrack}" StrokeThickness="3" />
+                                <Ellipse Margin="12" Stroke="{StaticResource TodayTimerInnerTrack}" StrokeThickness="1" StrokeDashArray="3 4" />
+                                <Path x:Name="TimerProgress" Stroke="{StaticResource TodayTimerRing}" StrokeThickness="3"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TimerDigits" HorizontalAlignment="Center" FontFamily="Georgia"
+                                               FontSize="49" Foreground="{StaticResource TodayTimerInk}" />
+                                    <TextBlock x:Name="TimerCaption" HorizontalAlignment="Center" FontSize="13" Margin="0,4,0,0"
+                                               Foreground="{StaticResource TodayTimerMutedInk}" />
+                                </StackPanel>
+                            </Grid>
+                        </Viewbox>
+                        </Grid>
+                        <StackPanel x:Name="TimerActions" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Button x:Name="TimerPause" MinWidth="68" Style="{StaticResource TodayTimerButton}" Click="TimerPause_Click" />
+                            <local:TodoRowActionButton x:Name="TimerDelay" Margin="8,0,0,0" MinWidth="68" MinHeight="38"
+                                                       Kind="Countdown" Style="{StaticResource TodayExtendButton}"
+                                                       QuickDelayRequested="Delay_Requested" />
+                        </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Button x:Name="NoteCard" Margin="0,14,0,0" Style="{StaticResource TodayNoteButton}" Click="Note_Click">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock DockPanel.Dock="Right" Text="↗" FontSize="15" Margin="6,0,0,0"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <TextBlock x:Name="NoteType" VerticalAlignment="Center" FontSize="11"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </DockPanel>
+                        <TextBlock x:Name="NoteTitle" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <TextBlock x:Name="NotePreview" FontSize="13" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                   LineHeight="20" LineStackingStrategy="BlockLineHeight" MaxHeight="60" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+            <StackPanel x:Name="CompactNotes" Grid.Row="3" />
+        </Grid>
+    </ScrollViewer>
+</UserControl>

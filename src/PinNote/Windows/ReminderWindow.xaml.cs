@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
+using System.Windows.Input;
 using PinNote.Core.Models;
 using PinNote.Core.Reminders;
 using PinNote.Infrastructure;
@@ -12,25 +11,45 @@ public sealed partial class ReminderWindow : Window
 {
     private readonly ReminderLevel _level;
     private bool _handled;
+    private bool _presented;
 
     public ReminderWindow(NoteDocument note, string preview, bool materialEnabled)
-        : this(note.Title, preview, note.ReminderLevel, materialEnabled, "便签")
+        : this(note.Title, preview, note.ReminderLevel, materialEnabled, "便签", note.ReminderAt)
     {
     }
 
     public ReminderWindow(string title, string preview, ReminderLevel level, bool materialEnabled, string itemType)
+        : this(title, preview, level, materialEnabled, itemType, dueAt: null)
+    {
+    }
+
+    public ReminderWindow(string title, string preview, ReminderLevel level, bool materialEnabled, string itemType, DateTimeOffset? dueAt)
     {
         InitializeComponent();
         _level = level;
         ShowActivated = _level == ReminderLevel.Ultra;
-        LevelText.Text = _level switch
+        if (ShowActivated)
         {
-            ReminderLevel.Normal => "普通提醒 · 已到时间",
-            ReminderLevel.Ultra => "超强提醒 · 需要处理",
-            _ => "强提醒 · 已置前"
+            FocusManager.SetFocusedElement(this, SnoozeButton);
+        }
+        var (levelLabel, foreground, background) = _level switch
+        {
+            ReminderLevel.Weak => ("弱提醒", "TextSecondaryBrush", "MutedSurfaceBrush"),
+            ReminderLevel.Normal => ("普通提醒", "TextSecondaryBrush", "MutedSurfaceBrush"),
+            ReminderLevel.Ultra => ("超强提醒", "DangerBrush", "DangerSurfaceBrush"),
+            _ => ("强提醒", "WarningBrush", "WarningSurfaceBrush")
         };
+        LevelText.Text = $"{levelLabel} · {itemType}";
+        LevelText.SetResourceReference(TextBlock.ForegroundProperty, foreground);
+        LevelBadge.SetResourceReference(Border.BackgroundProperty, background);
+        SignalBar.SetResourceReference(Border.BackgroundProperty, foreground);
         TitleText.Text = string.IsNullOrWhiteSpace(title) ? $"{itemType}提醒" : title;
         PreviewText.Text = string.IsNullOrWhiteSpace(preview) ? $"这项{itemType}设置了提醒。" : preview;
+        if (dueAt is { } due)
+        {
+            DueText.Text = $"到期时间 {due.LocalDateTime:yyyy-MM-dd HH:mm:ss}";
+            DueText.Visibility = Visibility.Visible;
+        }
         Tag = materialEnabled;
     }
 
@@ -56,8 +75,11 @@ public sealed partial class ReminderWindow : Window
 
     private void Window_SourceInitialized(object? sender, EventArgs e)
     {
-        NativeMethods.ApplyBackdrop(this, FrameBorder, Tag is true);
-        StartAnimation();
+        if (!NativeMethods.ApplyBackdrop(this, FrameBorder, Tag is true && !SystemParameters.HighContrast).Applied)
+        {
+            SetResourceReference(BackgroundProperty, "CanvasBrush");
+            FrameBorder.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
+        }
         if (_level == ReminderLevel.Ultra)
         {
             NativeMethods.TryActivate(this);
@@ -68,27 +90,22 @@ public sealed partial class ReminderWindow : Window
         }
     }
 
-    private void StartAnimation()
+    private void Window_ContentRendered(object? sender, EventArgs e)
     {
-        var brush = new SolidColorBrush(Color.FromRgb(218, 57, 57));
-        FrameBorder.BorderBrush = brush;
-        var repeat = _level == ReminderLevel.Ultra ? RepeatBehavior.Forever : new RepeatBehavior(7);
-        brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation
+        if (_presented)
         {
-            From = Color.FromRgb(218, 57, 57),
-            To = Color.FromRgb(255, 191, 70),
-            Duration = TimeSpan.FromMilliseconds(320),
-            AutoReverse = true,
-            RepeatBehavior = repeat
-        });
-        FrameBorder.BeginAnimation(Border.BorderThicknessProperty, new ThicknessAnimation
+            return;
+        }
+        _presented = true;
+        if (FrameBorder.Child is FrameworkElement content) UiMotion.SlideIn(content, 7, 245);
+        if (_level is ReminderLevel.Strong or ReminderLevel.Ultra)
         {
-            From = new Thickness(3),
-            To = new Thickness(7),
-            Duration = TimeSpan.FromMilliseconds(320),
-            AutoReverse = true,
-            RepeatBehavior = repeat
-        });
+            UiMotion.FadeIn(SignalBar, 160);
+        }
+        if (_level == ReminderLevel.Ultra && IsActive && !IsKeyboardFocusWithin)
+        {
+            SnoozeButton.Focus();
+        }
     }
 
     private void SnoozeMenu_Click(object sender, RoutedEventArgs e)
@@ -96,6 +113,14 @@ public sealed partial class ReminderWindow : Window
         if (SnoozeButton.ContextMenu is not { } menu) return;
         menu.PlacementTarget = SnoozeButton;
         menu.IsOpen = true;
+    }
+
+    private void SnoozeMenu_Closed(object sender, RoutedEventArgs e)
+    {
+        if (!_handled && IsActive)
+        {
+            SnoozeButton.Focus();
+        }
     }
 
     private void SnoozePreset_ToolTipOpening(object sender, ToolTipEventArgs e)

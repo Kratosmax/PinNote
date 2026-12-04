@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -11,9 +12,8 @@ namespace PinNote.Windows;
 
 internal sealed class ReminderTimeEditor : StackPanel
 {
-    private const double RowHeight = 40;
-    private const double PartWidth = 46;
-    private const double StepButtonWidth = 20;
+    private const double RowHeight = 36;
+    private readonly UniformGrid _timeParts;
     private readonly DatePicker _date;
     private readonly TextBox _hour;
     private readonly TextBox _minute;
@@ -24,26 +24,32 @@ internal sealed class ReminderTimeEditor : StackPanel
 
     internal ReminderTimeEditor(DateTime initial)
     {
-        var row = new Grid { Height = RowHeight };
-        row.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 110, MaxWidth = 220 });
-        Children.Add(row);
+        HorizontalAlignment = HorizontalAlignment.Stretch;
 
         _date = new DatePicker
         {
             SelectedDateFormat = DatePickerFormat.Short,
             VerticalContentAlignment = VerticalAlignment.Center,
+            Height = 36,
             ToolTip = "选择或输入提醒日期"
         };
         AutomationProperties.SetName(_date, "提醒日期");
-        _date.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
-        _date.SetResourceReference(Control.BackgroundProperty, "SurfaceRaisedBrush");
-        _date.SetResourceReference(DatePicker.CalendarStyleProperty, "LargeCalendarStyle");
-        row.Children.Add(_date);
+        _date.SetResourceReference(StyleProperty, "ReminderDatePickerStyle");
+        Children.Add(_date);
 
-        _hour = AddPart(row, "小时", 23, TimeSpan.FromHours(1));
-        _minute = AddPart(row, "分钟", 59, TimeSpan.FromMinutes(1));
-        _second = AddPart(row, "秒钟", 59, TimeSpan.FromSeconds(1));
-
+        _timeParts = new UniformGrid { Columns = 3 };
+        var clock = new Border
+        {
+            CornerRadius = new CornerRadius(12),
+            Margin = new Thickness(0, 6, 0, 0),
+            Padding = new Thickness(2, 6, 2, 2),
+            Child = _timeParts
+        };
+        clock.SetResourceReference(Border.BackgroundProperty, "MutedSurfaceBrush");
+        Children.Add(clock);
+        _hour = AddPart("时", "小时", 23, TimeSpan.FromHours(1));
+        _minute = AddPart("分", "分钟", 59, TimeSpan.FromMinutes(1));
+        _second = AddPart("秒", "秒钟", 59, TimeSpan.FromSeconds(1));
         _date.SelectedDateChanged += (_, _) => OnPartsChanged();
         _date.DateValidationError += (_, _) =>
         {
@@ -151,27 +157,32 @@ internal sealed class ReminderTimeEditor : StackPanel
         return DateTime.TryParse(_date.Text, format, DateTimeStyles.None, out var typed) ? typed.Date : null;
     }
 
-    private TextBox AddPart(Grid row, string name, int maximum, TimeSpan step)
+    private TextBox AddPart(string unit, string name, int maximum, TimeSpan step)
     {
-        var column = row.ColumnDefinitions.Count;
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(PartWidth) });
-
-        var part = new Grid { Margin = new Thickness(4, 0, 0, 0) };
-        part.ColumnDefinitions.Add(new ColumnDefinition());
-        part.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(StepButtonWidth) });
-        Grid.SetColumn(part, column);
-        row.Children.Add(part);
+        var field = new StackPanel { MaxWidth = 110 };
+        var label = new TextBlock { Text = unit, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center };
+        label.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        field.Children.Add(label);
+        _timeParts.Children.Add(field);
+        var part = new Grid { Height = RowHeight };
+        part.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        part.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+        part.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        field.Children.Add(part);
 
         var input = new TextBox
         {
             Padding = new Thickness(1, 0, 1, 0),
+            MinWidth = 0,
+            FontSize = 22,
+            FontWeight = FontWeights.SemiBold,
             TextAlignment = TextAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             ToolTip = $"{name}（00–{maximum}），↑ 增加，↓ 减少"
         };
         AutomationProperties.SetName(input, name);
         input.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
-        input.SetResourceReference(Control.BackgroundProperty, "SurfaceRaisedBrush");
+        input.Background = Brushes.Transparent;
         input.GotKeyboardFocus += (_, _) => input.SelectAll();
         input.LostKeyboardFocus += (_, _) =>
         {
@@ -193,13 +204,12 @@ internal sealed class ReminderTimeEditor : StackPanel
             }
         };
         input.TextChanged += (_, _) => OnPartsChanged();
+        Grid.SetColumn(input, 1);
+        var increase = CreateStepButton("+", $"增加一{name}", step);
+        Grid.SetColumn(increase, 2);
+        part.Children.Add(CreateStepButton("−", $"减少一{name}", -step));
         part.Children.Add(input);
-
-        var buttons = new StackPanel();
-        Grid.SetColumn(buttons, 1);
-        buttons.Children.Add(CreateStepButton("+", $"增加一{name}", step));
-        buttons.Children.Add(CreateStepButton("−", $"减少一{name}", -step));
-        part.Children.Add(buttons);
+        part.Children.Add(increase);
         return input;
     }
 
@@ -207,16 +217,13 @@ internal sealed class ReminderTimeEditor : StackPanel
     {
         var button = new Button
         {
-            Width = StepButtonWidth,
-            Height = RowHeight / 2,
-            Padding = new Thickness(0),
-            FontFamily = new FontFamily("Segoe UI"),
-            FontSize = 12,
+            MaxWidth = 28,
+            Height = RowHeight - 6,
             Focusable = false,
             Content = symbol,
             ToolTip = label
         };
-        button.SetResourceReference(StyleProperty, "IconButtonStyle");
+        button.SetResourceReference(StyleProperty, "ReminderStepButtonStyle");
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) => Add(step);
         return button;
@@ -239,14 +246,22 @@ internal sealed class ReminderTimeEditor : StackPanel
 
     private static bool TryReadPart(TextBox input, int maximum, out int value)
     {
-        var valid = int.TryParse(input.Text, NumberStyles.None, CultureInfo.InvariantCulture, out value)
-            && input.Text.Length <= 2 && value <= maximum;
+        var text = input.Text.AsSpan().Trim();
+        var valid = int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value)
+            && text.Length <= 2 && value <= maximum;
         SetFieldValidity(input, valid);
         return valid;
     }
 
     private static string FormatPart(int value) => value.ToString("00", CultureInfo.InvariantCulture);
 
-    private static void SetFieldValidity(Control field, bool valid) =>
-        field.SetResourceReference(Control.BorderBrushProperty, valid ? "BorderBrush" : "DangerBrush");
+    private static void SetFieldValidity(Control field, bool valid)
+    {
+        if (!valid)
+            field.SetResourceReference(Control.BorderBrushProperty, "DangerBrush");
+        else if (field is DatePicker)
+            field.SetResourceReference(Control.BorderBrushProperty, "DividerBrush");
+        else
+            field.BorderBrush = Brushes.Transparent;
+    }
 }

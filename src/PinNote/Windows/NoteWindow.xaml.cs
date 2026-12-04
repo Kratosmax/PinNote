@@ -1,4 +1,7 @@
 using System.IO;
+using System.Windows.Automation;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,8 +17,6 @@ namespace PinNote.Windows;
 
 public sealed partial class NoteWindow : Window
 {
-    private static readonly System.Windows.Media.Brush DefaultBorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(203, 211, 214));
-    private static readonly System.Windows.Media.Brush OverdueBorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(213, 154, 58));
     private readonly NoteDocument _note;
     private readonly Func<bool> _materialEnabled;
     private readonly Func<IReadOnlyList<string>> _favoriteTextColors;
@@ -23,9 +24,15 @@ public sealed partial class NoteWindow : Window
     private bool _initializing = true;
     private bool _suppressSelectionAnimation;
     private bool _allowClose;
-    private bool _markdownPreview;
     private bool _suppressEditorPersistence;
-    private string _markdownSource = string.Empty;
+    private ReminderLevel? _signalLevel;
+    private bool _reminderOpen;
+    private bool _reminderClosing;
+    private IInputElement? _reminderReturnFocus;
+    private bool _restorePaletteFocus;
+    private FlowDocument? _markdownSource;
+    private TextPointer? _markdownSelectionStart;
+    private TextPointer? _markdownSelectionEnd;
 
     public NoteWindow(NoteDocument note, Func<bool> materialEnabled, Func<IReadOnlyList<string>> favoriteTextColors)
     {
@@ -41,6 +48,8 @@ public sealed partial class NoteWindow : Window
         _reminderTimeEditor = new ReminderTimeEditor(DateTime.Now);
         _reminderTimeEditor.ValueChanged += TimeSelection_Changed;
         TimePickerSurface.Child = _reminderTimeEditor;
+        UiMotion.PreferencesChanged += MotionPreferenceChanged;
+        Closed += (_, _) => UiMotion.PreferencesChanged -= MotionPreferenceChanged;
         LoadFromModel();
         RefreshFavoriteTextColors();
         _initializing = false;
@@ -53,6 +62,7 @@ public sealed partial class NoteWindow : Window
     public event Action<NoteWindow>? ReminderChanged;
 
     public event Action<NoteWindow>? NewRequested;
+    internal event Action<NoteWindow>? OpenManagerRequested;
 
     public event Action<NoteWindow>? DeleteRequested;
 
@@ -67,8 +77,9 @@ public sealed partial class NoteWindow : Window
         TitleBox.Text = _note.Title;
         Left = _note.Left;
         Top = _note.Top;
-        Width = _note.Width;
-        Height = _note.Height;
+        Width = Math.Max(_note.Width, MinWidth);
+        Height = Math.Max(_note.Height, MinHeight);
+        _ = new SmallWindowWorkArea(this, 280, 280);
         ApplyPinMode();
 
         if (!string.IsNullOrWhiteSpace(_note.RtfContent))
@@ -95,16 +106,8 @@ public sealed partial class NoteWindow : Window
             }
         }
 
-        EnsureVisibleOnScreen();
         PopulateReminderEditor();
         RefreshReminderStatus();
-    }
-
-    private void EnsureVisibleOnScreen()
-    {
-        var area = SystemParameters.WorkArea;
-        Left = Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - Width));
-        Top = Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - Height));
     }
 
     private void PopulateReminderEditor()
@@ -127,7 +130,8 @@ public sealed partial class NoteWindow : Window
 
     public string GetPlainText()
     {
-        var range = new TextRange(Editor.Document.ContentStart, Editor.Document.ContentEnd);
+        var document = _markdownSource ?? Editor.Document;
+        var range = new TextRange(document.ContentStart, document.ContentEnd);
         return range.Text.ReplaceLineEndings("\n").TrimEnd('\r', '\n');
     }
 
@@ -174,58 +178,22 @@ public sealed partial class NoteWindow : Window
         }
         _note.Left = Left;
         _note.Top = Top;
-        _note.Width = ActualWidth > 0 ? ActualWidth : Width;
-        _note.Height = ActualHeight > 0 ? ActualHeight : Height;
+        _note.Width = Math.Max(Width, 300);
+        _note.Height = Math.Max(Height, 360);
     }
 
     public void ApplyReminderSignal(ReminderLevel level)
     {
-        StopReminderSignal();
-        var color = level switch
-        {
-            ReminderLevel.Weak => System.Windows.Media.Color.FromRgb(213, 154, 58),
-            ReminderLevel.Normal => System.Windows.Media.Color.FromRgb(224, 126, 48),
-            ReminderLevel.Strong => System.Windows.Media.Color.FromRgb(201, 91, 82),
-            ReminderLevel.Ultra => System.Windows.Media.Color.FromRgb(218, 57, 57),
-            _ => System.Windows.Media.Color.FromRgb(213, 154, 58)
-        };
-        var brush = new SolidColorBrush(color);
-        FrameBorder.BorderBrush = brush;
-
-        var repeat = level == ReminderLevel.Ultra ? RepeatBehavior.Forever : new RepeatBehavior(level == ReminderLevel.Weak ? 3 : 5);
-        var colorAnimation = new ColorAnimation
-        {
-            From = color,
-            To = System.Windows.Media.Color.FromArgb(70, color.R, color.G, color.B),
-            Duration = TimeSpan.FromMilliseconds(level == ReminderLevel.Weak ? 550 : 280),
-            AutoReverse = true,
-            RepeatBehavior = repeat
-        };
-        brush.BeginAnimation(SolidColorBrush.ColorProperty, colorAnimation);
-
-        var thicknessAnimation = new ThicknessAnimation
-        {
-            From = new Thickness(1),
-            To = new Thickness(level == ReminderLevel.Weak ? 2 : 4),
-            Duration = colorAnimation.Duration,
-            AutoReverse = true,
-            RepeatBehavior = repeat
-        };
-        if (level != ReminderLevel.Ultra)
-        {
-            thicknessAnimation.Completed += (_, _) => SetStaticReminderVisual();
-        }
-
-        FrameBorder.BeginAnimation(Border.BorderThicknessProperty, thicknessAnimation);
+        if (_signalLevel == level) return;
+        _signalLevel = level;
+        SetStaticReminderVisual();
+        if (level is ReminderLevel.Strong or ReminderLevel.Ultra) UiMotion.FadeIn(ReminderSignalStripe, 160);
     }
 
     public void StopReminderSignal()
     {
-        FrameBorder.BeginAnimation(Border.BorderThicknessProperty, null);
-        if (FrameBorder.BorderBrush is SolidColorBrush brush)
-        {
-            brush.BeginAnimation(SolidColorBrush.ColorProperty, null);
-        }
+        _signalLevel = null;
+        ReminderSignalStripe.BeginAnimation(OpacityProperty, null);
         SetStaticReminderVisual();
     }
 
@@ -254,10 +222,11 @@ public sealed partial class NoteWindow : Window
 
     internal void ConfigureVisualTest(string title, string body, bool showReminderEditor)
     {
+        EndMarkdownPreview();
         TitleBox.Text = title;
         Editor.Document.Blocks.Clear();
         Editor.Document.Blocks.Add(new Paragraph(new Run(body)));
-        ReminderPanel.Visibility = showReminderEditor ? Visibility.Visible : Visibility.Collapsed;
+        ShowReminderEditorForQa(showReminderEditor);
         if (showReminderEditor)
         {
             PopulateReminderEditor();
@@ -266,17 +235,27 @@ public sealed partial class NoteWindow : Window
 
     private void SetStaticReminderVisual()
     {
-        FrameBorder.BorderThickness = new Thickness(_note.IsOverdue(DateTimeOffset.Now) ? 2 : 1);
-        FrameBorder.BorderBrush = _note.IsOverdue(DateTimeOffset.Now) ? OverdueBorderBrush : DefaultBorderBrush;
+        var level = _signalLevel ?? (_note.IsOverdue(DateTimeOffset.Now) ? _note.ReminderLevel : (ReminderLevel?)null);
+        ReminderSignalStripe.Visibility = level.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        ReminderSignalStripe.SetResourceReference(Border.BackgroundProperty, ReminderBrushKey(level));
     }
 
+    internal static string ReminderBrushKey(ReminderLevel? level) => level switch
+    {
+        ReminderLevel.Weak => "TextSecondaryBrush",
+        ReminderLevel.Normal => "PrimaryBrush",
+        ReminderLevel.Strong => "WarningBrush",
+        ReminderLevel.Ultra => "DangerBrush",
+        _ => "DividerBrush"
+    };
+
+    private static bool MotionEnabled => UiMotion.Enabled;
     private void ApplyPinMode()
     {
         Topmost = _note.PinMode == PinMode.AlwaysOnTop;
-        PinButton.Foreground = _note.PinMode == PinMode.AlwaysOnTop
-            ? (System.Windows.Media.Brush)FindResource("PrimaryBrush")
-            : (System.Windows.Media.Brush)FindResource("TextSecondaryBrush");
-        PinButton.ToolTip = _note.PinMode == PinMode.AlwaysOnTop ? "已全局置顶，点击切换到桌面模式" : "桌面模式，点击全局置顶";
+        PinButton.Tag = Topmost ? "Active" : null;
+        PinButton.ToolTip = Topmost ? "已全局置顶，点击切换到桌面模式" : "桌面模式，点击全局置顶";
+        AutomationProperties.SetItemStatus(PinButton, Topmost ? "全局置顶" : "桌面模式");
     }
 
     private void Window_SourceInitialized(object? sender, EventArgs e)
@@ -288,7 +267,11 @@ public sealed partial class NoteWindow : Window
             () => ((App)Application.Current).RefreshRemindersForSystemChange());
     }
 
-    private void Window_Loaded(object sender, RoutedEventArgs e) => RefreshReminderStatus();
+    private void Window_Loaded(object sender, RoutedEventArgs e)
+    {
+        UpdateWorkspaceLayout();
+        RefreshReminderStatus();
+    }
 
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
@@ -308,26 +291,41 @@ public sealed partial class NoteWindow : Window
             return;
         }
 
-        _note.Left = Left;
-        _note.Top = Top;
-        _note.Width = ActualWidth;
-        _note.Height = ActualHeight;
+        CaptureGeometry();
         Changed?.Invoke(this);
-    }
-
-    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ButtonState == MouseButtonState.Pressed && e.OriginalSource is not TextBox)
-        {
-            DragMove();
-        }
     }
 
     private void DragGrip_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.LeftButton == MouseButtonState.Pressed)
         {
+            e.Handled = true;
             DragMove();
+        }
+    }
+
+    private void DragGrip_MouseRightButtonUp(object sender, MouseButtonEventArgs e) =>
+        SystemCommands.ShowSystemMenu(this, PointToScreen(e.GetPosition(this)));
+
+    private void More_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = MoreButton.ContextMenu;
+        menu.PlacementTarget = MoreButton;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.System && e.SystemKey == Key.Space)
+        {
+            SystemCommands.ShowSystemMenu(this, DragGrip.PointToScreen(new Point(0, DragGrip.ActualHeight)));
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && _reminderOpen && !TextColorPopup.IsOpen)
+        {
+            SetReminderEditorOpen(false);
+            e.Handled = true;
         }
     }
 
@@ -336,6 +334,7 @@ public sealed partial class NoteWindow : Window
     private void DuplicateNote_Click(object sender, RoutedEventArgs e) => DuplicateRequested?.Invoke(this);
 
     private void HideNote_Click(object sender, RoutedEventArgs e) => HideRequested?.Invoke(this);
+    private void OpenManager_Click(object sender, RoutedEventArgs e) => OpenManagerRequested?.Invoke(this);
 
     private void PinButton_Click(object sender, RoutedEventArgs e)
     {
@@ -344,21 +343,122 @@ public sealed partial class NoteWindow : Window
         Changed?.Invoke(this);
     }
 
-    private void ToggleReminderPanel_Click(object sender, RoutedEventArgs e)
+    private void ToggleReminderPanel_Click(object sender, RoutedEventArgs e) => SetReminderEditorOpen(!_reminderOpen);
+
+    private void SetReminderEditorOpen(bool open)
     {
-        ReminderPanel.Visibility = ReminderPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-        if (ReminderPanel.Visibility == Visibility.Visible)
+        TextColorPopup.IsOpen = false;
+        var visible = ReminderPanel.Visibility == Visibility.Visible;
+        var opacity = visible ? ReminderPanel.Opacity : 0;
+        var offset = visible ? ReminderOffset.Y : 4;
+        var reopening = _reminderClosing;
+        _reminderOpen = open;
+        UpdateReminderButtonState();
+        _reminderClosing = !open && visible;
+        ReminderPanel.BeginAnimation(OpacityProperty, null);
+        ReminderOffset.BeginAnimation(TranslateTransform.YProperty, null);
+        ReminderPanel.IsEnabled = open;
+        ReminderPanel.IsHitTestVisible = open;
+
+        if (open)
         {
-            PopulateReminderEditor();
+            if (!reopening)
+            {
+                _reminderReturnFocus = Keyboard.FocusedElement;
+                PopulateReminderEditor();
+                ReminderError.Visibility = Visibility.Collapsed;
+                ReminderScroll.ScrollToTop();
+            }
+
+            ReminderPanel.Visibility = Visibility.Visible;
+            UpdateWorkspaceLayout();
+            CloseReminderButton.Focus();
         }
+        else
+        {
+            WritingSurface.Visibility = Visibility.Visible;
+            if (_reminderReturnFocus is UIElement { IsVisible: true } previous)
+                previous.Focus();
+            else
+                ReminderButton.Focus();
+        }
+
+        if (!MotionEnabled)
+        {
+            FinishReminderTransition();
+            return;
+        }
+
+        var duration = open ? 160 : 90;
+        var easing = open ? EasingMode.EaseOut : EasingMode.EaseIn;
+        var fade = Fade(opacity, open ? 1 : 0, duration, easing);
+        fade.Completed += (_, _) => FinishReminderTransition();
+        ReminderPanel.BeginAnimation(OpacityProperty, fade);
+        ReminderOffset.BeginAnimation(TranslateTransform.YProperty, Fade(offset, open ? 0 : 4, duration, easing));
+    }
+
+    private void FinishReminderTransition()
+    {
+        _reminderClosing = false;
+        ReminderPanel.BeginAnimation(OpacityProperty, null);
+        ReminderOffset.BeginAnimation(TranslateTransform.YProperty, null);
+        ReminderPanel.Visibility = _reminderOpen ? Visibility.Visible : Visibility.Collapsed;
+        UpdateWorkspaceLayout();
+    }
+
+    private void ShowReminderEditorForQa(bool visible)
+    {
+        _reminderOpen = visible;
+        UpdateReminderButtonState();
+        ReminderPanel.IsEnabled = visible;
+        ReminderPanel.IsHitTestVisible = visible;
+        FinishReminderTransition();
+        if (visible) ReminderScroll.ScrollToTop();
+    }
+
+    private void Workspace_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateWorkspaceLayout();
+
+    private void UpdateWorkspaceLayout()
+    {
+        if (!_reminderOpen)
+        {
+            WritingSurface.Visibility = Visibility.Visible;
+            return;
+        }
+
+        var normalLimit = (Workspace.ActualHeight + 38) * 0.55 - 6;
+        // Reserve room for the complete time editor, panel heading and fixed action bar.
+        var requiredHeight = Workspace.ActualWidth < 350 ? 218 : 170;
+        var fullEditor = normalLimit < requiredHeight || Workspace.ActualHeight - normalLimit < 145;
+        WritingSurface.Visibility = fullEditor ? Visibility.Collapsed : Visibility.Visible;
+        ReminderPanel.MaxHeight = Math.Max(0, fullEditor ? Workspace.ActualHeight - 6 : normalLimit);
+    }
+
+    private void UpdateReminderButtonState()
+    {
+        ReminderButton.Tag = _reminderOpen ? "Active" : null;
+        ReminderButton.ToolTip = _reminderOpen ? "返回正文" : "设置提醒";
+        AutomationProperties.SetName(ReminderButton, _reminderOpen ? "返回正文" : "设置提醒");
+    }
+
+    private static DoubleAnimation Fade(double from, double to, int duration, EasingMode mode) =>
+        new(from, to, TimeSpan.FromMilliseconds(duration))
+        {
+            EasingFunction = new CubicEase { EasingMode = mode }
+        };
+
+    private void MotionPreferenceChanged()
+    {
+        if (UiMotion.Enabled) return;
+        if (ReminderPanel.Visibility == Visibility.Visible) FinishReminderTransition();
+        TimeSelectionFlash.BeginAnimation(OpacityProperty, null);
     }
 
     private void SetReminder_Click(object sender, RoutedEventArgs e)
     {
         if (!_reminderTimeEditor.TryGetValue(out var local))
         {
-            MessageBox.Show(this, "请输入有效的日期以及 00-23 时、00-59 分、00-59 秒。", "时间无效",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            ShowReminderError("请输入有效日期，小时 00–23，分和秒 00–59。");
             return;
         }
 
@@ -369,12 +469,12 @@ public sealed partial class NoteWindow : Window
         }
         catch (ArgumentException)
         {
-            MessageBox.Show(this, "提醒时间超出可用范围。", "时间无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ShowReminderError("提醒时间超出可用范围。");
             return;
         }
 
         ReminderStateMachine.Schedule(_note, due, SelectedReminderLevel());
-        ReminderPanel.Visibility = Visibility.Collapsed;
+        SetReminderEditorOpen(false);
         RefreshReminderStatus();
         ReminderChanged?.Invoke(this);
     }
@@ -432,7 +532,7 @@ public sealed partial class NoteWindow : Window
     private void ClearReminder_Click(object sender, RoutedEventArgs e)
     {
         ReminderStateMachine.Complete(_note);
-        ReminderPanel.Visibility = Visibility.Collapsed;
+        SetReminderEditorOpen(false);
         StopReminderSignal();
         RefreshReminderStatus();
         ReminderChanged?.Invoke(this);
@@ -449,32 +549,63 @@ public sealed partial class NoteWindow : Window
 
     internal void ConfigureMarkdownVisualTest()
     {
+        EndMarkdownPreview();
         Editor.Document.Blocks.Clear();
         Editor.Document.Blocks.Add(new Paragraph(new Run("# 发布清单\n\n- **安装包**\n- 自动更新\n\n## 验证结果")));
-        ReminderPanel.Visibility = Visibility.Collapsed;
-        _markdownPreview = false;
-        Markdown_Click(MarkdownButton, new RoutedEventArgs());
+        ShowReminderEditorForQa(false);
+        BeginMarkdownPreview();
     }
+
     private void Markdown_Click(object sender, RoutedEventArgs e)
     {
-        if (!_markdownPreview)
+        if (_markdownSource is null) BeginMarkdownPreview();
+        else EndMarkdownPreview();
+        UiMotion.FadeIn(Editor, 140);
+    }
+
+    private void BeginMarkdownPreview()
+    {
+        var preview = RenderMarkdown(GetPlainText());
+        _markdownSource = Editor.Document;
+        _markdownSelectionStart = Editor.Selection.Start;
+        _markdownSelectionEnd = Editor.Selection.End;
+        _suppressEditorPersistence = true;
+        try
         {
-            _markdownSource = GetPlainText();
-            _markdownPreview = true;
-            MarkdownButton.Content = "编辑";
-            MarkdownButton.ToolTip = "返回 Markdown 编辑模式";
-            _suppressEditorPersistence = true;
-            try { Editor.Document = RenderMarkdown(_markdownSource); Editor.IsReadOnly = true; }
-            finally { _suppressEditorPersistence = false; }
+            Editor.IsReadOnly = true;
+            Editor.Document = preview;
+            MarkdownButton.IsChecked = true;
+            MarkdownButton.Content = "返回编辑";
+            MarkdownButton.ToolTip = "返回正文编辑";
+            FormattingTools.IsEnabled = false;
         }
-        else
+        finally
         {
-            _markdownPreview = false;
-            MarkdownButton.Content = "MD";
-            MarkdownButton.ToolTip = "Markdown 编辑/预览";
-            _suppressEditorPersistence = true;
-            try { Editor.Document = new FlowDocument(new Paragraph(new Run(_markdownSource))); Editor.IsReadOnly = false; }
-            finally { _suppressEditorPersistence = false; }
+            _suppressEditorPersistence = false;
+        }
+    }
+
+    private void EndMarkdownPreview()
+    {
+        if (_markdownSource is not { } source) return;
+        _suppressEditorPersistence = true;
+        try
+        {
+            Editor.Document = source;
+            Editor.IsReadOnly = false;
+            if (_markdownSelectionStart is { } start && _markdownSelectionEnd is { } end)
+                Editor.Selection.Select(start, end);
+            MarkdownButton.IsChecked = false;
+            MarkdownButton.Content = "Markdown";
+            MarkdownButton.ToolTip = "预览 Markdown";
+            FormattingTools.IsEnabled = true;
+        }
+        finally
+        {
+            _markdownSource = null;
+            _markdownSelectionStart = null;
+            _markdownSelectionEnd = null;
+            _suppressEditorPersistence = false;
         }
     }
 
@@ -570,7 +701,32 @@ public sealed partial class NoteWindow : Window
     private void TextColorMenu_Click(object sender, RoutedEventArgs e)
     {
         RefreshFavoriteTextColors();
-        TextColorPopup.IsOpen = !TextColorPopup.IsOpen;
+        if (TextColorPopup.IsOpen)
+        {
+            TextColorPopup.IsOpen = false;
+            return;
+        }
+
+        _restorePaletteFocus = true;
+        TextColorPopup.PlacementTarget = TextColorMenuButton;
+        TextColorPopup.PopupAnimation = MotionEnabled ? PopupAnimation.Fade : PopupAnimation.None;
+        TextColorPopup.IsOpen = true;
+        Dispatcher.InvokeAsync(() => { if (TextColorPopup.IsOpen) PaletteFirstButton.Focus(); }, DispatcherPriority.Input);
+    }
+
+    private void ColorPalette_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        TextColorPopup.IsOpen = false;
+        e.Handled = true;
+    }
+
+    private void TextColorPopup_Closed(object? sender, EventArgs e)
+    {
+        if (!_restorePaletteFocus) return;
+        _restorePaletteFocus = false;
+        if (IsActive && (Keyboard.FocusedElement is null || !IsKeyboardFocusWithin))
+            TextColorMenuButton.Focus();
     }
 
     private void ChooseTextColor_Click(object sender, RoutedEventArgs e) => ChooseTextColor();
@@ -630,6 +786,7 @@ public sealed partial class NoteWindow : Window
                 button.ToolTip = $"添加常用颜色 {index + 1}";
                 button.Click += ChooseTextColor_Click;
             }
+            AutomationProperties.SetName(button, (string)button.ToolTip);
             FavoriteColorPanel.Children.Add(button);
         }
     }
@@ -653,41 +810,29 @@ public sealed partial class NoteWindow : Window
         AnimateTimeSelection();
     }
 
-    private void AnimateTimeSelection()
+    private void ShowReminderError(string message)
     {
-        var from = System.Windows.Media.Color.FromArgb(54, 20, 125, 118);
-        var to = System.Windows.Media.Color.FromArgb(0, 20, 125, 118);
-        var brush = new SolidColorBrush(from);
-        TimePickerSurface.Background = brush;
-        brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation
-        {
-            From = from,
-            To = to,
-            Duration = TimeSpan.FromMilliseconds(420),
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-        });
+        ReminderError.Text = message;
+        ReminderError.Visibility = Visibility.Visible;
+        ReminderError.BringIntoView();
     }
 
-    private void ReminderLevel_Checked(object sender, RoutedEventArgs e)
+    private void AnimateTimeSelection()
     {
-        if (_initializing || _suppressSelectionAnimation || sender is not RadioButton button)
-        {
-            return;
-        }
+        ReminderError.Visibility = Visibility.Collapsed;
+        TimeSelectionFlash.BeginAnimation(OpacityProperty, null);
+        if (!MotionEnabled || !_reminderOpen) return;
 
-        button.RenderTransformOrigin = new Point(0.5, 0.5);
-        var scale = new ScaleTransform(0.96, 0.96);
-        button.RenderTransform = scale;
-        var easing = new BackEase { Amplitude = 0.18, EasingMode = EasingMode.EaseOut };
-        var animation = new DoubleAnimation(0.96, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = easing };
-        scale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
-        scale.BeginAnimation(ScaleTransform.ScaleYProperty, animation);
-        button.BeginAnimation(OpacityProperty, new DoubleAnimation(0.72, 1, TimeSpan.FromMilliseconds(160)));
+        var fade = Fade(0.22, 0, 110, EasingMode.EaseOut);
+        fade.FillBehavior = FillBehavior.Stop;
+        fade.Completed += (_, _) => TimeSelectionFlash.BeginAnimation(OpacityProperty, null);
+        TimeSelectionFlash.BeginAnimation(OpacityProperty, fade);
     }
 
     internal void OpenTextColorPaletteForVisualTest()
     {
         RefreshFavoriteTextColors();
+        TextColorPopup.PlacementTarget = TextColorMenuButton.IsVisible ? TextColorMenuButton : MoreButton;
         TextColorPopup.IsOpen = true;
     }
 
@@ -697,7 +842,7 @@ public sealed partial class NoteWindow : Window
 
     internal void ConfigurePreciseReminderForVisualTest()
     {
-        ReminderPanel.Visibility = Visibility.Visible;
+        ShowReminderEditorForQa(true);
         _suppressSelectionAnimation = true;
         try
         {
@@ -713,6 +858,8 @@ public sealed partial class NoteWindow : Window
 
     internal ToolTip OpenReminderTooltipForVisualTest()
     {
+        LevelUltra.BringIntoView();
+        UpdateLayout();
         var tooltip = new ToolTip
         {
             Content = LevelUltra.ToolTip,
@@ -725,6 +872,8 @@ public sealed partial class NoteWindow : Window
 
     private void ApplyInk(System.Windows.Media.Color color)
     {
+        _restorePaletteFocus = false;
+        TextColorPopup.IsOpen = false;
         Editor.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, new SolidColorBrush(color));
         Editor.Focus();
     }
@@ -743,4 +892,77 @@ public sealed partial class NoteWindow : Window
         public nint Handle { get; } = handle;
     }
 
+}
+
+
+internal sealed class SmallWindowWorkArea
+{
+    private readonly Window _window;
+    private readonly double _normalWidth;
+    private readonly double _normalHeight;
+    private readonly double _emergencyWidth;
+    private readonly double _emergencyHeight;
+    private Rect _lastArea;
+    private bool _fitQueued;
+
+    internal SmallWindowWorkArea(Window window, double emergencyWidth, double emergencyHeight)
+    {
+        _window = window;
+        _normalWidth = window.MinWidth;
+        _normalHeight = window.MinHeight;
+        _emergencyWidth = emergencyWidth;
+        _emergencyHeight = emergencyHeight;
+        window.SourceInitialized += (_, _) => QueueFit();
+        window.DpiChanged += (_, _) => QueueFit();
+        window.LocationChanged += (_, _) =>
+        {
+            if (NativeMethods.WorkAreaFor(_window) != _lastArea) QueueFit();
+        };
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplaySettingsChanged;
+        SystemParameters.StaticPropertyChanged += SystemParametersChanged;
+        window.Closed += (_, _) =>
+        {
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplaySettingsChanged;
+            SystemParameters.StaticPropertyChanged -= SystemParametersChanged;
+        };
+        Fit();
+    }
+
+    private void DisplaySettingsChanged(object? sender, EventArgs e) => QueueFit();
+
+    private void SystemParametersChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.WorkArea)) QueueFit();
+    }
+
+    private void QueueFit()
+    {
+        if (!_window.Dispatcher.CheckAccess())
+        {
+            _window.Dispatcher.InvokeAsync(QueueFit);
+            return;
+        }
+        if (_fitQueued) return;
+        _fitQueued = true;
+        _window.Dispatcher.InvokeAsync(Fit, DispatcherPriority.Loaded);
+    }
+
+    private void Fit()
+    {
+        _fitQueued = false;
+        if (_window.WindowState != WindowState.Normal) return;
+
+        var area = NativeMethods.WorkAreaFor(_window);
+        if (area.Width <= 0 || area.Height <= 0) return;
+        _lastArea = area;
+
+        _window.MinWidth = Math.Min(area.Width, area.Width < _normalWidth ? _emergencyWidth : _normalWidth);
+        _window.MinHeight = Math.Min(area.Height, area.Height < _normalHeight ? _emergencyHeight : _normalHeight);
+        _window.MaxWidth = area.Width;
+        _window.MaxHeight = area.Height;
+        var width = Math.Clamp(_window.Width, _window.MinWidth, area.Width);
+        var height = Math.Clamp(_window.Height, _window.MinHeight, area.Height);
+        _window.Left = Math.Clamp(_window.Left, area.Left, Math.Max(area.Left, area.Right - width));
+        _window.Top = Math.Clamp(_window.Top, area.Top, Math.Max(area.Top, area.Bottom - height));
+    }
 }
