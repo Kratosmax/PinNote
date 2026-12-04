@@ -254,6 +254,42 @@ internal static class TodoDialogs
         return dialog.ShowDialog() == true && dialog.Tag is TodoReminderSelection selection ? selection : null;
     }
 
+    internal static DateTimeOffset? PromptForSnoozeTime(Window owner)
+    {
+        var dialog = Create(owner, "选择稍后提醒时间", 440, 230);
+        dialog.SizeToContent = SizeToContent.Height;
+        var panel = new StackPanel { Margin = new Thickness(22, 16, 22, 18) };
+        var editor = new ReminderTimeEditor(DateTime.Now.AddMinutes(5));
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+        error.SetResourceReference(TextBlock.ForegroundProperty, "DangerBrush");
+        editor.ValueChanged += (_, _) => error.Text = string.Empty;
+        panel.Children.Add(editor);
+        panel.Children.Add(error);
+
+        DateTimeOffset? due = null;
+        var actions = ButtonRow(dialog, () =>
+        {
+            if (!editor.TryGetValue(out var time))
+            {
+                error.Text = "请输入有效的日期和时间。";
+                return false;
+            }
+
+            var selected = new DateTimeOffset(time);
+            if (selected <= DateTimeOffset.Now)
+            {
+                error.Text = "稍后提醒时间须晚于当前时间。";
+                return false;
+            }
+            due = selected;
+            return true;
+        }, 0, acceptText: "设置提醒");
+        actions.Margin = new Thickness(0, 12, 0, 0);
+        panel.Children.Add(actions);
+        SetContent(dialog, panel);
+        return dialog.ShowDialog() == true ? due : null;
+    }
+
     private static DateTimeOffset ToWholeSecond(DateTimeOffset value) =>
         new(value.Ticks - value.Ticks % TimeSpan.TicksPerSecond, value.Offset);
 

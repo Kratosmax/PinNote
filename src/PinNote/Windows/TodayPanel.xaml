@@ -5,17 +5,6 @@
              Background="{DynamicResource CanvasBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
              UseLayoutRounding="True" SnapsToDevicePixels="True">
     <UserControl.Resources>
-        <RadialGradientBrush x:Key="TodayTimerGradient" GradientOrigin="0.83,0.04" Center="0.75,0.12" RadiusX="0.92" RadiusY="1.1">
-            <GradientStop Color="#724976" Offset="0" />
-            <GradientStop Color="#443056" Offset="0.55" />
-            <GradientStop Color="#312343" Offset="1" />
-        </RadialGradientBrush>
-        <SolidColorBrush x:Key="TodayTimerInk" Color="#FFF7FF" />
-        <SolidColorBrush x:Key="TodayTimerMutedInk" Color="#F0DDF5" />
-        <SolidColorBrush x:Key="TodayTimerRing" Color="#F7D3EE" />
-        <SolidColorBrush x:Key="TodayTimerTrack" Color="#48F7D3EE" />
-        <SolidColorBrush x:Key="TodayTimerInnerTrack" Color="#32F7D3EE" />
-
         <Style x:Key="TodayDayButton" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
             <Setter Property="Background" Value="Transparent" />
@@ -49,19 +38,19 @@
         </Style>
         <Style x:Key="TodayTimerButton" TargetType="Button" BasedOn="{StaticResource ActionButtonBase}">
             <Setter Property="MinHeight" Value="38" />
-            <Setter Property="Background" Value="#22FFF1FF" />
-            <Setter Property="Foreground" Value="{StaticResource TodayTimerInk}" />
+            <Setter Property="Background" Value="{DynamicResource TimerButtonBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TimerInkBrush}" />
             <Setter Property="BorderThickness" Value="0" />
             <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#46FFF1FF" /></Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource TimerButtonHoverBrush}" /></Trigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="TodayExtendButton" TargetType="Button" BasedOn="{StaticResource TodayTimerButton}">
             <Setter Property="FontFamily" Value="Segoe UI, Microsoft YaHei UI" />
-            <Setter Property="Background" Value="#F3D8EE" />
-            <Setter Property="Foreground" Value="#342345" />
+            <Setter Property="Background" Value="{DynamicResource TimerAccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TimerAccentInkBrush}" />
             <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#FFE7F7" /></Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource TimerAccentHoverBrush}" /></Trigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="TodayNoteButton" TargetType="Button" BasedOn="{StaticResource ActionButtonBase}">
@@ -112,7 +101,7 @@
                             <Border Height="34" CornerRadius="11" VerticalAlignment="Center">
                                 <Border.Style>
                                     <Style TargetType="Border">
-                                        <Setter Property="Background" Value="#E6EDE3" />
+                                        <Setter Property="Background" Value="{DynamicResource TodoIconSurfaceBrush}" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding Kind}" Value="Countdown">
                                                 <Setter Property="Background" Value="{DynamicResource SelectedBrush}" />
@@ -228,7 +217,7 @@
             </Grid>
 
             <StackPanel x:Name="Side" Grid.Column="2" Grid.RowSpan="2" VerticalAlignment="Top">
-                <Border x:Name="TimerCard" CornerRadius="24" Padding="20,16,20,20" Background="{StaticResource TodayTimerGradient}"
+                <Border x:Name="TimerCard" CornerRadius="24" Padding="20,16,20,20" Background="{DynamicResource TimerCardBrush}"
                         AutomationProperties.Name="倒计时">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -239,25 +228,25 @@
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <DockPanel x:Name="TimerHeading" LastChildFill="True" Margin="0,0,0,2">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse Width="7" Height="7" Fill="{StaticResource TodayTimerRing}" Margin="0,0,8,0" />
-                                <TextBlock x:Name="TimerType" FontSize="13" Foreground="{StaticResource TodayTimerMutedInk}" />
+                                <Ellipse Width="7" Height="7" Fill="{DynamicResource TimerRingBrush}" Margin="0,0,8,0" />
+                                <TextBlock x:Name="TimerType" FontSize="13" Foreground="{DynamicResource TimerMutedInkBrush}" />
                             </StackPanel>
                         </DockPanel>
                         <TextBlock x:Name="TimerTitle" FontSize="19" FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                                   Foreground="{StaticResource TodayTimerInk}" />
+                                   Foreground="{DynamicResource TimerInkBrush}" />
                         <Grid x:Name="WideDial">
                         <Viewbox x:Name="TimerDial" Width="184" Height="184" Margin="0,14,0,16">
                             <Grid Width="180" Height="180">
-                                <Ellipse Margin="3" Stroke="{StaticResource TodayTimerTrack}" StrokeThickness="3" />
-                                <Ellipse Margin="12" Stroke="{StaticResource TodayTimerInnerTrack}" StrokeThickness="1" StrokeDashArray="3 4" />
-                                <Path x:Name="TimerProgress" Stroke="{StaticResource TodayTimerRing}" StrokeThickness="3"
+                                <Ellipse Margin="3" Stroke="{DynamicResource TimerTrackBrush}" StrokeThickness="3" />
+                                <Ellipse Margin="12" Stroke="{DynamicResource TimerInnerTrackBrush}" StrokeThickness="1" StrokeDashArray="3 4" />
+                                <Path x:Name="TimerProgress" Stroke="{DynamicResource TimerRingBrush}" StrokeThickness="3"
                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <TextBlock x:Name="TimerDigits" HorizontalAlignment="Center" FontFamily="Georgia"
-                                               FontSize="49" Foreground="{StaticResource TodayTimerInk}" />
+                                               FontSize="49" Foreground="{DynamicResource TimerInkBrush}" />
                                     <TextBlock x:Name="TimerCaption" HorizontalAlignment="Center" FontSize="13" Margin="0,4,0,0"
-                                               Foreground="{StaticResource TodayTimerMutedInk}" />
+                                               Foreground="{DynamicResource TimerMutedInkBrush}" />
                                 </StackPanel>
                             </Grid>
                         </Viewbox>

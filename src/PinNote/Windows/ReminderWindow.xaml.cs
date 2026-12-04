@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using PinNote.Core.Models;
 using PinNote.Core.Reminders;
@@ -65,12 +66,10 @@ public sealed partial class ReminderWindow : Window
         Close();
     }
 
-    internal ContextMenu OpenSnoozeMenuForVisualQa()
+    internal Popup OpenSnoozeMenuForVisualQa()
     {
-        var menu = SnoozeButton.ContextMenu ?? throw new InvalidOperationException("视觉测试未找到稍后提醒菜单。");
-        menu.PlacementTarget = SnoozeButton;
-        menu.IsOpen = true;
-        return menu;
+        SnoozePopup.IsOpen = true;
+        return SnoozePopup;
     }
 
     private void Window_SourceInitialized(object? sender, EventArgs e)
@@ -110,12 +109,16 @@ public sealed partial class ReminderWindow : Window
 
     private void SnoozeMenu_Click(object sender, RoutedEventArgs e)
     {
-        if (SnoozeButton.ContextMenu is not { } menu) return;
-        menu.PlacementTarget = SnoozeButton;
-        menu.IsOpen = true;
+        SnoozePopup.IsOpen = true;
     }
 
-    private void SnoozeMenu_Closed(object sender, RoutedEventArgs e)
+    private void SnoozeMenu_Opened(object? sender, EventArgs e)
+    {
+        UiMotion.SlideIn(SnoozeSurface, 6, 180);
+        FirstSnoozePreset.Focus();
+    }
+
+    private void SnoozeMenu_Closed(object? sender, EventArgs e)
     {
         if (!_handled && IsActive)
         {
@@ -123,24 +126,43 @@ public sealed partial class ReminderWindow : Window
         }
     }
 
+    private void SnoozeMenu_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        SnoozePopup.IsOpen = false;
+        e.Handled = true;
+    }
+
     private void SnoozePreset_ToolTipOpening(object sender, ToolTipEventArgs e)
     {
-        if (sender is MenuItem { Tag: string value } && Enum.TryParse<SnoozePreset>(value, out var preset))
+        if (sender is Button { Tag: string value } button && Enum.TryParse<SnoozePreset>(value, out var preset))
         {
-            ((MenuItem)sender).ToolTip = $"设置为 {SnoozePlanner.GetDue(preset, DateTimeOffset.Now).LocalDateTime:yyyy-MM-dd HH:mm:ss}";
+            button.ToolTip = $"设置为 {SnoozePlanner.GetDue(preset, DateTimeOffset.Now).LocalDateTime:yyyy-MM-dd HH:mm:ss}";
         }
     }
 
     private void SnoozePreset_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { Tag: string value } ||
+        if (sender is not Button { Tag: string value } ||
             !Enum.TryParse<SnoozePreset>(value, out var preset))
         {
             return;
         }
 
+        Snooze(SnoozePlanner.GetDue(preset, DateTimeOffset.Now));
+    }
+
+    private void CustomSnooze_Click(object sender, RoutedEventArgs e)
+    {
+        SnoozePopup.IsOpen = false;
+        if (TodoDialogs.PromptForSnoozeTime(this) is { } due) Snooze(due);
+    }
+
+    private void Snooze(DateTimeOffset due)
+    {
         _handled = true;
-        SnoozeRequested?.Invoke(this, SnoozePlanner.GetDue(preset, DateTimeOffset.Now));
+        SnoozePopup.IsOpen = false;
+        SnoozeRequested?.Invoke(this, due);
         Close();
     }
 

@@ -7,6 +7,13 @@
         Background="{DynamicResource CanvasBrush}" AllowsTransparency="False" Topmost="True" ShowInTaskbar="True"
         Foreground="{DynamicResource TextPrimaryBrush}" UseLayoutRounding="True" SnapsToDevicePixels="True"
         SourceInitialized="Window_SourceInitialized" ContentRendered="Window_ContentRendered" Closing="Window_Closing">
+    <Window.Resources>
+        <Style x:Key="SnoozePresetStyle" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+            <Setter Property="MinWidth" Value="104" />
+            <Setter Property="MinHeight" Value="36" />
+            <Setter Property="Margin" Value="0,0,6,6" />
+        </Style>
+    </Window.Resources>
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="5" GlassFrameThickness="0" CornerRadius="12" />
     </shell:WindowChrome.WindowChrome>
@@ -38,7 +45,7 @@
                         <StackPanel>
                             <TextBlock x:Name="TitleText" Style="{StaticResource TypographyDisplay}" FontSize="22" LineHeight="30" TextWrapping="Wrap" />
                             <TextBlock x:Name="DueText" Margin="0,8,0,0" Foreground="{DynamicResource TextSecondaryBrush}"
-                                       FontSize="12" LineHeight="18" TextWrapping="Wrap" Visibility="Collapsed" />
+                                       FontSize="13" LineHeight="19" TextWrapping="Wrap" Visibility="Collapsed" />
                             <TextBlock x:Name="PreviewText" Margin="0,8,0,0" FontSize="14" LineHeight="20"
                                        Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
                         </StackPanel>
@@ -48,36 +55,29 @@
 
             <WrapPanel Grid.Row="2" HorizontalAlignment="Right" Margin="16,12,16,12">
                 <Button x:Name="SnoozeButton" MinWidth="106" MinHeight="36" Margin="0,0,8,0" Content="稍后提醒 ▾"
-                        AutomationProperties.Name="稍后提醒" Style="{StaticResource SecondaryButtonStyle}" Click="SnoozeMenu_Click">
-                    <Button.ContextMenu>
-                        <ContextMenu Placement="Top" Padding="4" Background="{DynamicResource CardBrush}"
-                                     BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" Closed="SnoozeMenu_Closed">
-                            <ContextMenu.Resources>
-                                <Style TargetType="MenuItem">
-                                    <Setter Property="MinHeight" Value="32" />
-                                    <Setter Property="Padding" Value="12,4" />
-                                    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-                                    <Setter Property="Background" Value="Transparent" />
-                                    <Style.Triggers>
-                                        <Trigger Property="IsHighlighted" Value="True">
-                                            <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ContextMenu.Resources>
-                            <MenuItem Header="5 分钟后" Tag="FiveMinutes" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
-                            <MenuItem Header="30 分钟后" Tag="ThirtyMinutes" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
-                            <MenuItem Header="1 小时后" Tag="OneHour" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
-                            <MenuItem Header="两小时后" Tag="TwoHours" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
-                            <MenuItem Header="明早" Tag="TomorrowMorning" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
-                            <MenuItem Header="明午" Tag="TomorrowNoon" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
-                            <MenuItem Header="明晚" Tag="TomorrowEvening" Click="SnoozePreset_Click" ToolTip="计算快捷时间" ToolTipOpening="SnoozePreset_ToolTipOpening" />
-                        </ContextMenu>
-                    </Button.ContextMenu>
-                </Button>
+                        AutomationProperties.Name="稍后提醒" Style="{StaticResource SecondaryButtonStyle}" Click="SnoozeMenu_Click" />
                 <Button MinWidth="64" MinHeight="36" Margin="0,0,8,0" Style="{StaticResource QuietButtonStyle}" Content="忽略" Click="Dismiss_Click" />
                 <Button MinWidth="76" MinHeight="36" Style="{StaticResource CommandButtonStyle}" Content="完成" Click="Complete_Click" />
             </WrapPanel>
+            <Popup x:Name="SnoozePopup" PlacementTarget="{Binding ElementName=SnoozeButton}" Placement="Top"
+                   AllowsTransparency="True" StaysOpen="False" VerticalOffset="-6" Opened="SnoozeMenu_Opened" Closed="SnoozeMenu_Closed">
+                <Border x:Name="SnoozeSurface" Width="350" Padding="12" CornerRadius="12"
+                        Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1"
+                        PreviewKeyDown="SnoozeMenu_KeyDown" KeyboardNavigation.TabNavigation="Cycle"
+                        KeyboardNavigation.DirectionalNavigation="Cycle">
+                    <WrapPanel Margin="0,0,-6,-6">
+                        <Button x:Name="FirstSnoozePreset" Content="5 分钟后" Tag="FiveMinutes" Style="{StaticResource SnoozePresetStyle}" Click="SnoozePreset_Click" ToolTip="" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                        <Button Content="30 分钟后" Tag="ThirtyMinutes" Style="{StaticResource SnoozePresetStyle}" Click="SnoozePreset_Click" ToolTip="" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                        <Button Content="1 小时后" Tag="OneHour" Style="{StaticResource SnoozePresetStyle}" Click="SnoozePreset_Click" ToolTip="" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                        <Button Content="两小时后" Tag="TwoHours" Style="{StaticResource SnoozePresetStyle}" Click="SnoozePreset_Click" ToolTip="" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                        <Button Content="明早" Tag="TomorrowMorning" Style="{StaticResource SnoozePresetStyle}" Click="SnoozePreset_Click" ToolTip="" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                        <Button Content="明午" Tag="TomorrowNoon" Style="{StaticResource SnoozePresetStyle}" Click="SnoozePreset_Click" ToolTip="" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                        <Button Content="明晚" Tag="TomorrowEvening" Style="{StaticResource SnoozePresetStyle}" Click="SnoozePreset_Click" ToolTip="" ToolTipOpening="SnoozePreset_ToolTipOpening" />
+                        <Button Content="自定义时间…" MinWidth="104" MinHeight="36" Margin="0,0,6,6"
+                                Style="{StaticResource CommandButtonStyle}" Click="CustomSnooze_Click" />
+                    </WrapPanel>
+                </Border>
+            </Popup>
         </Grid>
     </Border>
 </Window>

@@ -13,13 +13,8 @@
         <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6" CornerRadius="0" GlassFrameThickness="0" />
     </shell:WindowChrome.WindowChrome>
     <Window.Resources>
-        <RadialGradientBrush x:Key="GroupTimerGradient" GradientOrigin="0.83,0.04" Center="0.75,0.12" RadiusX="0.92" RadiusY="1.1">
-            <GradientStop Color="#724976" Offset="0" />
-            <GradientStop Color="#443056" Offset="0.55" />
-            <GradientStop Color="#312343" Offset="1" />
-        </RadialGradientBrush>
         <Style x:Key="GroupTimerText" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#FFF7FF" />
+            <Setter Property="Foreground" Value="{DynamicResource TimerInkBrush}" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
                     <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}" />
@@ -30,13 +25,13 @@
             <Setter Property="MinHeight" Value="32" />
             <Setter Property="MinWidth" Value="48" />
             <Setter Property="Padding" Value="9,0" />
-            <Setter Property="Background" Value="#32FFF1FF" />
-            <Setter Property="Foreground" Value="#FFF7FF" />
+            <Setter Property="Background" Value="{DynamicResource TimerGroupButtonBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TimerInkBrush}" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#55FFF1FF" />
+                    <Setter Property="Background" Value="{DynamicResource TimerGroupButtonHoverBrush}" />
                 </Trigger>
                 <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" />
@@ -46,8 +41,8 @@
             </Style.Triggers>
         </Style>
         <Style x:Key="GroupTimerProgress" TargetType="ProgressBar">
-            <Setter Property="Background" Value="#48F7D3EE" />
-            <Setter Property="Foreground" Value="#F7D3EE" />
+            <Setter Property="Background" Value="{DynamicResource TimerTrackBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TimerRingBrush}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ProgressBar">
@@ -169,7 +164,7 @@
                     Margin="10,0,10,8" Padding="12,9" BorderThickness="1">
                 <Border.Style>
                     <Style TargetType="Border">
-                        <Setter Property="Background" Value="{StaticResource GroupTimerGradient}" />
+                        <Setter Property="Background" Value="{DynamicResource TimerCardBrush}" />
                         <Setter Property="BorderBrush" Value="Transparent" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
@@ -311,8 +306,17 @@
                                                            TextTrimming="CharacterEllipsis" ToolTip="{Binding ReminderText}">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{Binding ReminderBrush}" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
                                                             <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding OverdueReminderLevel}" Value="Normal">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding OverdueReminderLevel}" Value="Strong">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding OverdueReminderLevel}" Value="Ultra">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                                </DataTrigger>
                                                                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                                                                     <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
                                                                 </DataTrigger>

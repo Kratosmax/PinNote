@@ -158,6 +158,22 @@
                     <TextBlock x:Name="GeneralSection" Style="{StaticResource TypographySection}" Text="常规" Margin="0,0,0,8" />
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <StackPanel>
+                            <DockPanel Margin="0,0,0,12">
+                                <Label Style="{StaticResource FieldLabelStyle}" Padding="0,6"
+                                       Target="{Binding ElementName=ColorThemeBox}" Content="界面配色" />
+                                <ComboBox x:Name="ColorThemeBox" Width="180" HorizontalAlignment="Left"
+                                          SelectedValuePath="Value" AutomationProperties.Name="界面配色">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse Width="12" Height="12" Margin="0,0,8,0"
+                                                         VerticalAlignment="Center" Fill="{Binding Accent}" />
+                                                <TextBlock Text="{Binding Name}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </DockPanel>
                             <CheckBox x:Name="StartWithWindowsBox" Style="{StaticResource ChoiceStyle}" Content="开机时启动 PinNote" />
                             <CheckBox x:Name="MaterialBox" Style="{StaticResource ChoiceStyle}" Content="使用 Windows 11 系统毛玻璃材质" />
                             <CheckBox x:Name="ReduceMotionBox" Style="{StaticResource ChoiceStyle}" Content="减少动效" />

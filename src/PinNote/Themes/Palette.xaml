@@ -16,6 +16,8 @@
     <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="{StaticResource SurfaceRaisedColor}" />
     <SolidColorBrush x:Key="CardBrush" Color="{StaticResource SurfaceRaisedColor}" />
     <SolidColorBrush x:Key="NotePaperBrush" Color="#FDE9D9" />
+    <SolidColorBrush x:Key="NoteEditorBrush" Color="{StaticResource SurfaceRaisedColor}" />
+    <SolidColorBrush x:Key="NoteEditorInkBrush" Color="{StaticResource TextPrimaryColor}" />
     <SolidColorBrush x:Key="MutedSurfaceBrush" Color="#EAE4DE" />
     <SolidColorBrush x:Key="DividerBrush" Color="#E2DAD3" />
     <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}" />
@@ -33,4 +35,23 @@
     <SolidColorBrush x:Key="WarningSurfaceBrush" Color="#FFF2D8" />
     <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
     <SolidColorBrush x:Key="DangerSurfaceBrush" Color="#FDEBE8" />
+    <SolidColorBrush x:Key="TodoIconSurfaceBrush" Color="#E6EDE3" />
+
+    <RadialGradientBrush x:Key="TimerCardBrush" GradientOrigin="0.83,0.04" Center="0.75,0.12" RadiusX="0.92" RadiusY="1.1">
+        <GradientStop Color="#724976" Offset="0" />
+        <GradientStop Color="#443056" Offset="0.55" />
+        <GradientStop Color="#312343" Offset="1" />
+    </RadialGradientBrush>
+    <SolidColorBrush x:Key="TimerInkBrush" Color="#FFF7FF" />
+    <SolidColorBrush x:Key="TimerMutedInkBrush" Color="#F0DDF5" />
+    <SolidColorBrush x:Key="TimerRingBrush" Color="#F7D3EE" />
+    <SolidColorBrush x:Key="TimerTrackBrush" Color="#48F7D3EE" />
+    <SolidColorBrush x:Key="TimerInnerTrackBrush" Color="#32F7D3EE" />
+    <SolidColorBrush x:Key="TimerButtonBrush" Color="#22FFF1FF" />
+    <SolidColorBrush x:Key="TimerButtonHoverBrush" Color="#46FFF1FF" />
+    <SolidColorBrush x:Key="TimerGroupButtonBrush" Color="#32FFF1FF" />
+    <SolidColorBrush x:Key="TimerGroupButtonHoverBrush" Color="#55FFF1FF" />
+    <SolidColorBrush x:Key="TimerAccentBrush" Color="#F3D8EE" />
+    <SolidColorBrush x:Key="TimerAccentHoverBrush" Color="#FFE7F7" />
+    <SolidColorBrush x:Key="TimerAccentInkBrush" Color="#342345" />
 </ResourceDictionary>

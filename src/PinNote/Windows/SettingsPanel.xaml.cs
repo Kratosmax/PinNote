@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using PinNote.Core.Models;
+using PinNote.Infrastructure;
 using PinNote.Services;
 
 namespace PinNote.Windows;
@@ -29,6 +30,8 @@ public sealed partial class SettingsPanel : UserControl
         StartWithWindowsBox.IsChecked = settings.StartWithWindows;
         MaterialBox.IsChecked = settings.EnableMaterial;
         ReduceMotionBox.IsChecked = settings.ReduceMotion;
+        ColorThemeBox.ItemsSource = UiTheme.Choices;
+        ColorThemeBox.SelectedValue = settings.ColorTheme;
         AutoCompleteParentTodoBox.IsChecked = settings.AutoCompleteParentTodo;
         RecycleBinDaysBox.Text = settings.RecycleBinRetentionDays.ToString();
         AutoUpdateBox.IsChecked = settings.AutoUpdateEnabled;
@@ -184,6 +187,7 @@ public sealed partial class SettingsPanel : UserControl
         candidate.StartWithWindows = StartWithWindowsBox.IsChecked == true;
         candidate.EnableMaterial = MaterialBox.IsChecked == true;
         candidate.ReduceMotion = ReduceMotionBox.IsChecked == true;
+        candidate.ColorTheme = (AppColorTheme?)ColorThemeBox.SelectedValue ?? AppColorTheme.Plum;
         candidate.AutoCompleteParentTodo = AutoCompleteParentTodoBox.IsChecked == true;
         if (!int.TryParse(RecycleBinDaysBox.Text.Trim(), out var retentionDays) || retentionDays is < 1 or > 3650)
         {

@@ -769,7 +769,7 @@ public sealed partial class TodoGroupWindow : Window
         public string ReminderText => _state.PauseRemaining is { } remaining ? $"已暂停 · 剩余 {FormatCountdown(remaining)}"
             : _state.ReminderAt is not { } due ? string.Empty
             : $"{(_state.Overdue ? "已到期 · " : string.Empty)}{due.LocalDateTime:MM-dd HH:mm:ss} · {LevelLabel(_state.Level)}";
-        public Brush ReminderBrush => Resource(_state.Overdue ? NoteWindow.ReminderBrushKey(_state.Level) : "TextSecondaryBrush");
+        public ReminderLevel? OverdueReminderLevel => _state.Overdue ? _state.Level : null;
         public Brush DropBackground => _dropMode == DropMode.Child ? Resource("SelectedBrush") : Brushes.Transparent;
         public Brush DropBorder => _dropMode == DropMode.None ? Brushes.Transparent : Resource("PrimaryBrush");
         public Thickness DropThickness => _dropMode switch

@@ -83,7 +83,7 @@ public sealed partial class App : System.Windows.Application
             _snapshot = new NoteSnapshot();
         }
 
-        Infrastructure.UiTheme.ApplyContrast(Resources);
+        Infrastructure.UiTheme.Apply(Resources, _snapshot.Settings.ColorTheme);
         UiMotion.UpdatePreference(_snapshot.Settings.ReduceMotion);
         SystemParameters.StaticPropertyChanged += OnSystemDisplayPreferenceChanged;
         var purgedItems = ItemLifecycle.PurgeExpired(
@@ -701,6 +701,8 @@ public sealed partial class App : System.Windows.Application
         }
 
         _snapshot.Settings.CopyFrom(candidate);
+        if (previous.ColorTheme != candidate.ColorTheme)
+            Infrastructure.UiTheme.Apply(Resources, candidate.ColorTheme);
         UiMotion.UpdatePreference(_snapshot.Settings.ReduceMotion);
         foreach (var window in _noteWindows.Values)
         {
@@ -725,7 +727,7 @@ public sealed partial class App : System.Windows.Application
         {
             if (e.PropertyName == nameof(SystemParameters.HighContrast))
             {
-                Infrastructure.UiTheme.ApplyContrast(Resources);
+                Infrastructure.UiTheme.Apply(Resources, _snapshot.Settings.ColorTheme);
                 foreach (var window in _noteWindows.Values) window.RefreshMaterial();
                 foreach (var window in _todoGroupWindows.Values) window.RefreshMaterial();
             }
@@ -1239,7 +1241,7 @@ public sealed partial class App : System.Windows.Application
         try
         {
             await Task.Delay(120);
-            VisualCaptureService.Capture(snoozeMenu, Path.Combine(directory, "reminder-snooze-menu.png"));
+            VisualCaptureService.Capture((FrameworkElement)snoozeMenu.Child, Path.Combine(directory, "reminder-snooze-menu.png"));
         }
         finally
         {

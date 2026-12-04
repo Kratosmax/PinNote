@@ -137,8 +137,8 @@
                                      TextChanged="TitleBox_TextChanged" />
                         </Border>
                         <RichTextBox x:Name="Editor" Grid.Row="1" Padding="15,11,15,10" BorderThickness="0"
-                                     Background="Transparent" Foreground="{DynamicResource TextPrimaryBrush}"
-                                     SelectionBrush="{DynamicResource FocusBrush}" CaretBrush="{DynamicResource TextPrimaryBrush}"
+                                     Background="{DynamicResource NoteEditorBrush}" Foreground="{DynamicResource NoteEditorInkBrush}"
+                                     SelectionBrush="{DynamicResource FocusBrush}" CaretBrush="{DynamicResource NoteEditorInkBrush}"
                                      AutomationProperties.Name="便签正文" FontSize="15" AcceptsTab="True" VerticalScrollBarVisibility="Auto"
                                      TextChanged="Editor_TextChanged" SelectionChanged="Editor_SelectionChanged" />
                         <Border Grid.Row="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Margin="12,0">

@@ -1,5 +1,23 @@
 namespace PinNote.Core.Models;
 
+public enum AppColorTheme
+{
+    Plum,
+    Blue,
+    Pine,
+    Clay,
+    MistBlue,
+    Mint,
+    // Retain these names so settings saved by the earlier preview can still be read.
+    Sand,
+    Rose,
+    SilverMist,
+    Glacier,
+    Olive,
+    PurpleInk,
+    Rainbow
+}
+
 public sealed class AppSettings
 {
     public const string DefaultNewNoteHotkey = "Ctrl+Alt+N";
@@ -15,6 +33,8 @@ public sealed class AppSettings
     public bool EnableMaterial { get; set; } = true;
 
     public bool ReduceMotion { get; set; }
+
+    public AppColorTheme ColorTheme { get; set; }
 
     public bool AutoUpdateEnabled { get; set; } = true;
 
@@ -53,6 +73,7 @@ public sealed class AppSettings
         StartWithWindows = StartWithWindows,
         EnableMaterial = EnableMaterial,
         ReduceMotion = ReduceMotion,
+        ColorTheme = ColorTheme,
         AutoUpdateEnabled = AutoUpdateEnabled,
         SkippedUpdateVersion = SkippedUpdateVersion,
         NewNoteHotkeyEnabled = NewNoteHotkeyEnabled,
@@ -77,6 +98,7 @@ public sealed class AppSettings
         StartWithWindows = source.StartWithWindows;
         EnableMaterial = source.EnableMaterial;
         ReduceMotion = source.ReduceMotion;
+        ColorTheme = source.ColorTheme;
         AutoUpdateEnabled = source.AutoUpdateEnabled;
         SkippedUpdateVersion = source.SkippedUpdateVersion;
         NewNoteHotkeyEnabled = source.NewNoteHotkeyEnabled;
@@ -97,6 +119,8 @@ public sealed class AppSettings
 
     public void Normalize()
     {
+        if (ColorTheme is AppColorTheme.Sand or AppColorTheme.Rose || !Enum.IsDefined(ColorTheme))
+            ColorTheme = AppColorTheme.Plum;
         NewNoteHotkey = string.IsNullOrWhiteSpace(NewNoteHotkey) ? DefaultNewNoteHotkey : NewNoteHotkey.Trim();
         NewTodoHotkey = string.IsNullOrWhiteSpace(NewTodoHotkey) ? DefaultNewTodoHotkey : NewTodoHotkey.Trim();
         ManagerHotkey = string.IsNullOrWhiteSpace(ManagerHotkey) ? DefaultManagerHotkey : ManagerHotkey.Trim();
