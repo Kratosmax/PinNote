@@ -54,7 +54,7 @@
             </Style.Triggers>
         </Style>
         <Style x:Key="TodayNoteButton" TargetType="Button" BasedOn="{StaticResource ActionButtonBase}">
-            <Setter Property="Background" Value="{DynamicResource NotePaperBrush}" />
+            <Setter Property="Background" Value="{DynamicResource NoteCardBrush}" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="20,16" />
@@ -72,7 +72,7 @@
                 </Setter.Value>
             </Setter>
             <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" /></Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource NoteCardBorderBrush}" /></Trigger>
             </Style.Triggers>
         </Style>
 
@@ -264,15 +264,15 @@
                     <StackPanel>
                         <DockPanel Margin="0,0,0,6">
                             <TextBlock DockPanel.Dock="Right" Text="↗" FontSize="15" Margin="6,0,0,0"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                                       Foreground="{DynamicResource NoteCardMutedInkBrush}" />
                             <TextBlock x:Name="NoteType" VerticalAlignment="Center" FontSize="11"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                                       Foreground="{DynamicResource NoteCardMutedInkBrush}" />
                         </DockPanel>
                         <TextBlock x:Name="NoteTitle" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                   Foreground="{DynamicResource NoteCardInkBrush}" />
                         <TextBlock x:Name="NotePreview" FontSize="13" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                    LineHeight="20" LineStackingStrategy="BlockLineHeight" MaxHeight="60" Margin="0,6,0,0"
-                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                                   Foreground="{DynamicResource NoteCardMutedInkBrush}" />
                     </StackPanel>
                 </Button>
             </StackPanel>

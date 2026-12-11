@@ -83,7 +83,7 @@ public sealed partial class App : System.Windows.Application
             _snapshot = new NoteSnapshot();
         }
 
-        Infrastructure.UiTheme.Apply(Resources, _snapshot.Settings.ColorTheme);
+        Infrastructure.UiTheme.Apply(Resources, _snapshot.Settings.ColorTheme, _snapshot.Settings.CardColorTheme);
         UiMotion.UpdatePreference(_snapshot.Settings.ReduceMotion);
         SystemParameters.StaticPropertyChanged += OnSystemDisplayPreferenceChanged;
         var purgedItems = ItemLifecycle.PurgeExpired(
@@ -701,8 +701,8 @@ public sealed partial class App : System.Windows.Application
         }
 
         _snapshot.Settings.CopyFrom(candidate);
-        if (previous.ColorTheme != candidate.ColorTheme)
-            Infrastructure.UiTheme.Apply(Resources, candidate.ColorTheme);
+        if (previous.ColorTheme != candidate.ColorTheme || previous.CardColorTheme != candidate.CardColorTheme)
+            Infrastructure.UiTheme.Apply(Resources, candidate.ColorTheme, candidate.CardColorTheme);
         UiMotion.UpdatePreference(_snapshot.Settings.ReduceMotion);
         foreach (var window in _noteWindows.Values)
         {
@@ -727,7 +727,7 @@ public sealed partial class App : System.Windows.Application
         {
             if (e.PropertyName == nameof(SystemParameters.HighContrast))
             {
-                Infrastructure.UiTheme.Apply(Resources, _snapshot.Settings.ColorTheme);
+                Infrastructure.UiTheme.Apply(Resources, _snapshot.Settings.ColorTheme, _snapshot.Settings.CardColorTheme);
                 foreach (var window in _noteWindows.Values) window.RefreshMaterial();
                 foreach (var window in _todoGroupWindows.Values) window.RefreshMaterial();
             }

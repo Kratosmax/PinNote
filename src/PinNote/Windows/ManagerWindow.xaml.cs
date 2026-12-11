@@ -217,6 +217,7 @@ public sealed partial class ManagerWindow : Window
         SettingsPanelControl.Content = panel;
         UiMotion.FadeIn(SettingsPanelControl);
     }
+    private void SettingsNavAppearance_Click(object sender, RoutedEventArgs e) => ScrollSettings("appearance");
     private void SettingsNavGeneral_Click(object sender, RoutedEventArgs e) => ScrollSettings("general");
     private void SettingsNavShortcuts_Click(object sender, RoutedEventArgs e) => ScrollSettings("shortcuts");
     private void SettingsNavNetwork_Click(object sender, RoutedEventArgs e) => ScrollSettings("network");
@@ -305,6 +306,7 @@ public sealed partial class ManagerWindow : Window
         if (SettingsPanelControl.Visibility == Visibility.Visible)
         {
             var anchors = new MenuItem { Header = "跳到设置区段" };
+            Add(anchors, "外观", SettingsNavAppearance_Click);
             Add(anchors, "常规", SettingsNavGeneral_Click);
             Add(anchors, "快捷键", SettingsNavShortcuts_Click);
             Add(anchors, "网络", SettingsNavNetwork_Click);

@@ -77,7 +77,7 @@ internal static class UiMotion
     private static void MoveAxis(Animatable target, DependencyProperty property, double to, int milliseconds)
     {
         var from = (double)target.GetValue(property);
-        target.SetCurrentValue(property, to);
+        target.SetValue(property, to);
         AnimateTransform(target, property, from, to, milliseconds);
     }
 
@@ -96,7 +96,7 @@ internal static class UiMotion
 
         Action stop = () =>
         {
-            if (target is ScaleTransform scale) scale.SetCurrentValue(property, 1d);
+            if (target is ScaleTransform scale) scale.SetValue(property, 1d);
             begin(null);
         };
         Active[key] = stop;

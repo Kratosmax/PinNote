@@ -36,6 +36,8 @@ public sealed class AppSettings
 
     public AppColorTheme ColorTheme { get; set; }
 
+    public AppColorTheme? CardColorTheme { get; set; }
+
     public bool AutoUpdateEnabled { get; set; } = true;
 
     public string SkippedUpdateVersion { get; set; } = string.Empty;
@@ -74,6 +76,7 @@ public sealed class AppSettings
         EnableMaterial = EnableMaterial,
         ReduceMotion = ReduceMotion,
         ColorTheme = ColorTheme,
+        CardColorTheme = CardColorTheme,
         AutoUpdateEnabled = AutoUpdateEnabled,
         SkippedUpdateVersion = SkippedUpdateVersion,
         NewNoteHotkeyEnabled = NewNoteHotkeyEnabled,
@@ -99,6 +102,7 @@ public sealed class AppSettings
         EnableMaterial = source.EnableMaterial;
         ReduceMotion = source.ReduceMotion;
         ColorTheme = source.ColorTheme;
+        CardColorTheme = source.CardColorTheme;
         AutoUpdateEnabled = source.AutoUpdateEnabled;
         SkippedUpdateVersion = source.SkippedUpdateVersion;
         NewNoteHotkeyEnabled = source.NewNoteHotkeyEnabled;
@@ -121,6 +125,9 @@ public sealed class AppSettings
     {
         if (ColorTheme is AppColorTheme.Sand or AppColorTheme.Rose || !Enum.IsDefined(ColorTheme))
             ColorTheme = AppColorTheme.Plum;
+        if (CardColorTheme is { } cardTheme &&
+            (cardTheme is AppColorTheme.Sand or AppColorTheme.Rose || !Enum.IsDefined(cardTheme)))
+            CardColorTheme = null;
         NewNoteHotkey = string.IsNullOrWhiteSpace(NewNoteHotkey) ? DefaultNewNoteHotkey : NewNoteHotkey.Trim();
         NewTodoHotkey = string.IsNullOrWhiteSpace(NewTodoHotkey) ? DefaultNewTodoHotkey : NewTodoHotkey.Trim();
         ManagerHotkey = string.IsNullOrWhiteSpace(ManagerHotkey) ? DefaultManagerHotkey : ManagerHotkey.Trim();

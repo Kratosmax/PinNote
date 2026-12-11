@@ -6,7 +6,7 @@ namespace PinNote.Infrastructure;
 
 internal static class UiTheme
 {
-    internal sealed record ThemeChoice(AppColorTheme Value, string Name, Brush Accent);
+    internal sealed record ThemeChoice(AppColorTheme? Value, string Name, Brush Accent);
 
     internal static IReadOnlyList<ThemeChoice> Choices { get; } =
     [
@@ -26,7 +26,7 @@ internal static class UiTheme
     private static readonly IReadOnlyDictionary<AppColorTheme, ResourceDictionary> Palettes =
         new Dictionary<AppColorTheme, ResourceDictionary>
         {
-            [AppColorTheme.Plum] = new(),
+            [AppColorTheme.Plum] = new() { Source = new Uri("/PinNote;component/Themes/Palette.xaml", UriKind.Relative) },
             [AppColorTheme.Blue] = CreatePalette("#ECF2F6", "#FAFCFE", "#DFE9F2", "#E4EBF1", "#D4E0E9",
                 "#1A3044", "#4E6274", "#758B9C", "#183856", "#245782", "#1B456C", "#E7F0F8", "#D5E6F5",
                 "#437CA9", "#3A5B75", "#28516F", "#B9DCFA", "#E4F1FF"),
@@ -55,7 +55,31 @@ internal static class UiTheme
             [AppColorTheme.Rainbow] = CreateRainbow()
         };
 
+    internal static IReadOnlyList<ThemeChoice> CardChoices { get; } =
+    [
+        new(null, "跟随背景", Brushes.Transparent),
+        .. Choices.Select(choice => choice with
+        {
+            Accent = (Brush)Palettes[choice.Value!.Value]["TimerCardBrush"]
+        })
+    ];
+
     private static ResourceDictionary? _appliedPalette;
+    private static readonly (string Resource, string Source)[] NoteCardBrushes =
+    [
+        ("NoteCardBrush", "NotePaperBrush"),
+        ("NoteCardInkBrush", "TextPrimaryBrush"),
+        ("NoteCardMutedInkBrush", "TextSecondaryBrush"),
+        ("NoteCardBorderBrush", "BorderBrush")
+    ];
+
+    private static readonly string[] TimerBrushes =
+    [
+        "TimerCardBrush", "TimerInkBrush", "TimerMutedInkBrush", "TimerRingBrush", "TimerTrackBrush",
+        "TimerInnerTrackBrush", "TimerButtonBrush", "TimerButtonHoverBrush", "TimerGroupButtonBrush",
+        "TimerGroupButtonHoverBrush", "TimerAccentBrush", "TimerAccentHoverBrush", "TimerAccentInkBrush"
+    ];
+
     private static readonly (string Resource, ResourceKey Brush)[] HighContrastBrushes =
     [
         ("TextPrimaryBrush", SystemColors.WindowTextBrushKey),
@@ -67,6 +91,10 @@ internal static class UiTheme
         ("NotePaperBrush", SystemColors.WindowBrushKey),
         ("NoteEditorBrush", SystemColors.WindowBrushKey),
         ("NoteEditorInkBrush", SystemColors.WindowTextBrushKey),
+        ("NoteCardBrush", SystemColors.WindowBrushKey),
+        ("NoteCardInkBrush", SystemColors.WindowTextBrushKey),
+        ("NoteCardMutedInkBrush", SystemColors.WindowTextBrushKey),
+        ("NoteCardBorderBrush", SystemColors.WindowTextBrushKey),
         ("MutedSurfaceBrush", SystemColors.ControlBrushKey),
         ("DividerBrush", SystemColors.WindowTextBrushKey),
         ("BorderBrush", SystemColors.WindowTextBrushKey),
@@ -100,21 +128,30 @@ internal static class UiTheme
         ("TimerAccentInkBrush", SystemColors.HighlightTextBrushKey)
     ];
 
-    internal static void Apply(ResourceDictionary resources, AppColorTheme theme)
+    internal static void Apply(ResourceDictionary resources, AppColorTheme theme, AppColorTheme? cardTheme)
     {
-        var palette = SystemParameters.HighContrast ? Palettes[AppColorTheme.Plum]
-            : Palettes.GetValueOrDefault(theme, Palettes[AppColorTheme.Plum]);
+        var highContrast = SystemParameters.HighContrast;
+        var defaultPalette = Palettes[AppColorTheme.Plum];
+        var background = highContrast ? defaultPalette : Palettes.GetValueOrDefault(theme, defaultPalette);
+        var cards = !highContrast && cardTheme is { } selected ? Palettes.GetValueOrDefault(selected, background) : background;
+        var palette = new ResourceDictionary();
+        palette.MergedDictionaries.Add(background);
+        foreach (var key in TimerBrushes)
+            palette[key] = cards[key];
+        foreach (var (key, source) in NoteCardBrushes)
+            palette[key] = cards[source];
+
         var merged = resources.MergedDictionaries;
         var index = _appliedPalette is null ? -1 : merged.IndexOf(_appliedPalette);
         if (index < 0)
             merged.Add(palette);
-        else if (!ReferenceEquals(palette, _appliedPalette))
+        else
             merged[index] = palette;
         _appliedPalette = palette;
 
         foreach (var (resource, systemBrush) in HighContrastBrushes)
         {
-            if (SystemParameters.HighContrast &&
+            if (highContrast &&
                 System.Windows.Application.Current.TryFindResource(systemBrush) is Brush brush)
                 resources[resource] = brush;
             else

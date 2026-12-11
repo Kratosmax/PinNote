@@ -29,6 +29,13 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <DataTemplate x:Key="ThemeChoiceTemplate">
+            <StackPanel Orientation="Horizontal">
+                <Ellipse Width="12" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
+                         Fill="{Binding Accent}" Stroke="{DynamicResource BorderBrush}" StrokeThickness="0.5" />
+                <TextBlock Text="{Binding Name}" />
+            </StackPanel>
+        </DataTemplate>
         <Style x:Key="ChoiceStyle" TargetType="CheckBox">
             <Setter Property="MinHeight" Value="36" />
             <Setter Property="FontSize" Value="14" />
@@ -146,6 +153,7 @@
                     Margin="0,0,0,8" Visibility="Collapsed" Click="JumpButton_Click">
                 <Button.ContextMenu>
                     <ContextMenu Placement="Bottom">
+                        <MenuItem Header="外观" Tag="appearance" Click="JumpSection_Click" />
                         <MenuItem Header="常规" Tag="general" Click="JumpSection_Click" />
                         <MenuItem Header="快捷键" Tag="shortcuts" Click="JumpSection_Click" />
                         <MenuItem Header="网络" Tag="network" Click="JumpSection_Click" />
@@ -155,30 +163,34 @@
             </Button>
             <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="0,0,10,16">
-                    <TextBlock x:Name="GeneralSection" Style="{StaticResource TypographySection}" Text="常规" Margin="0,0,0,8" />
+                    <TextBlock x:Name="AppearanceSection" Style="{StaticResource TypographySection}" Text="外观" Margin="0,0,0,8" />
                     <Border Style="{StaticResource SettingsCardStyle}">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,12">
                                 <Label Style="{StaticResource FieldLabelStyle}" Padding="0,6"
-                                       Target="{Binding ElementName=ColorThemeBox}" Content="界面配色" />
+                                       Target="{Binding ElementName=ColorThemeBox}" Content="背景配色" />
                                 <ComboBox x:Name="ColorThemeBox" Width="180" HorizontalAlignment="Left"
-                                          SelectedValuePath="Value" AutomationProperties.Name="界面配色">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Orientation="Horizontal">
-                                                <Ellipse Width="12" Height="12" Margin="0,0,8,0"
-                                                         VerticalAlignment="Center" Fill="{Binding Accent}" />
-                                                <TextBlock Text="{Binding Name}" />
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
+                                          SelectedValuePath="Value" AutomationProperties.Name="背景配色"
+                                          ItemTemplate="{StaticResource ThemeChoiceTemplate}" />
                             </DockPanel>
-                            <CheckBox x:Name="StartWithWindowsBox" Style="{StaticResource ChoiceStyle}" Content="开机时启动 PinNote" />
+                            <DockPanel Margin="0,0,0,12">
+                                <Label Style="{StaticResource FieldLabelStyle}" Padding="0,6"
+                                       Target="{Binding ElementName=CardColorThemeBox}" Content="卡片配色" />
+                                <ComboBox x:Name="CardColorThemeBox" Width="180" HorizontalAlignment="Left"
+                                          SelectedValuePath="Value" AutomationProperties.Name="卡片配色"
+                                          ItemTemplate="{StaticResource ThemeChoiceTemplate}" />
+                            </DockPanel>
                             <CheckBox x:Name="MaterialBox" Style="{StaticResource ChoiceStyle}" Content="使用 Windows 11 系统毛玻璃材质" />
                             <CheckBox x:Name="ReduceMotionBox" Style="{StaticResource ChoiceStyle}" Content="减少动效" />
                             <TextBlock Margin="22,0,0,8" Style="{StaticResource SettingsHintStyle}"
                                        Text="关闭界面过渡和提醒色条动画。Windows 关闭动画时也会生效。" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock x:Name="GeneralSection" Style="{StaticResource TypographySection}" Text="常规" Margin="0,24,0,8" />
+                    <Border Style="{StaticResource SettingsCardStyle}">
+                        <StackPanel>
+                            <CheckBox x:Name="StartWithWindowsBox" Style="{StaticResource ChoiceStyle}" Content="开机时启动 PinNote" />
                             <CheckBox x:Name="AutoCompleteParentTodoBox" Style="{StaticResource ChoiceStyle}"
                                       AutomationProperties.Name="子待办全部完成后自动完成父待办">
                                 <TextBlock Text="子待办全部完成后自动完成父待办" TextWrapping="Wrap" />

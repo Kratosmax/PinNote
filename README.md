@@ -2,9 +2,14 @@
 
 PinNote 是一款面向 Windows 10 / Windows 11 的轻量桌面便签工具。它使用 WPF 和 .NET 8 构建，支持桌面便签、全局置顶、分级提醒、统一管理和全局快捷键，数据默认只保存在本机。
 
-当前版本 `1.3.0`
+当前版本 `1.3.1`
 
 > **0.6.0 升级提示**　`0.6.0` 的自动更新会在启动新版更新器前被临时 ZIP 文件锁阻断。请手动下载并安装一次当前版本。升级会保留 `%LOCALAPPDATA%\PinNote` 中的便签和设置，后续可继续使用自动更新。 [最新 Release](https://github.com/Kratosmax/PinNote/releases/latest)
+
+## 1.3.1 日期高亮与独立配色
+
+- 修复「今天」页切换日期后，高亮跳回日期栏第一格的问题。
+- 「设置 → 外观」可独立设置背景配色和卡片配色。卡片配色默认跟随背景，覆盖「今天」页的倒计时和置顶便签，以及待办小窗的倒计时卡片。
 
 ## 1.3.0 配色与提醒弹窗
 
@@ -203,7 +208,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 产物目录：
 
 ```text
-temp/release/v1.3.0/
+temp/release/v1.3.1/
 ```
 
 独立复核真实 ZIP 和签名清单：
@@ -212,14 +217,14 @@ temp/release/v1.3.0/
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-framework-dependent `
-  --manifest temp/release/v1.3.0/update.json `
-  --package temp/release/v1.3.0/PinNote-1.3.0-Lite-Portable.zip
+  --manifest temp/release/v1.3.1/update.json `
+  --package temp/release/v1.3.1/PinNote-1.3.1-Lite-Portable.zip
 
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-self-contained `
-  --manifest temp/release/v1.3.0/update-full.json `
-  --package temp/release/v1.3.0/PinNote-1.3.0-Full-Portable.zip
+  --manifest temp/release/v1.3.1/update-full.json `
+  --package temp/release/v1.3.1/PinNote-1.3.1-Full-Portable.zip
 ```
 
 ### 本地预览与正式包

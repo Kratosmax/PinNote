@@ -129,6 +129,7 @@ public sealed partial class TodayPanel : UserControl
 
         _today = today;
         UpdateDateHeader();
+        PositionDateIndicator(false);
         return true;
     }
 

@@ -243,6 +243,7 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <StackPanel x:Name="SettingsNavPanel" Grid.Row="1" Visibility="Collapsed">
+                    <Button Style="{DynamicResource NavigationButtonStyle}" Content="外观" Click="SettingsNavAppearance_Click" />
                     <Button Style="{DynamicResource NavigationButtonStyle}" Content="常规" Click="SettingsNavGeneral_Click" />
                     <Button Style="{DynamicResource NavigationButtonStyle}" Content="快捷键" Click="SettingsNavShortcuts_Click" />
                     <Button Style="{DynamicResource NavigationButtonStyle}" Content="网络" Click="SettingsNavNetwork_Click" />

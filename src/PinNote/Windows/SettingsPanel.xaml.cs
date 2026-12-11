@@ -32,6 +32,8 @@ public sealed partial class SettingsPanel : UserControl
         ReduceMotionBox.IsChecked = settings.ReduceMotion;
         ColorThemeBox.ItemsSource = UiTheme.Choices;
         ColorThemeBox.SelectedValue = settings.ColorTheme;
+        CardColorThemeBox.ItemsSource = UiTheme.CardChoices;
+        CardColorThemeBox.SelectedItem = UiTheme.CardChoices.First(choice => choice.Value == settings.CardColorTheme);
         AutoCompleteParentTodoBox.IsChecked = settings.AutoCompleteParentTodo;
         RecycleBinDaysBox.Text = settings.RecycleBinRetentionDays.ToString();
         AutoUpdateBox.IsChecked = settings.AutoUpdateEnabled;
@@ -81,6 +83,7 @@ public sealed partial class SettingsPanel : UserControl
     {
         var target = section switch
         {
+            "appearance" => AppearanceSection,
             "shortcuts" => ShortcutSection,
             "network" => NetworkSection,
             "updates" => UpdateSection,
@@ -188,6 +191,7 @@ public sealed partial class SettingsPanel : UserControl
         candidate.EnableMaterial = MaterialBox.IsChecked == true;
         candidate.ReduceMotion = ReduceMotionBox.IsChecked == true;
         candidate.ColorTheme = (AppColorTheme?)ColorThemeBox.SelectedValue ?? AppColorTheme.Plum;
+        candidate.CardColorTheme = (CardColorThemeBox.SelectedItem as UiTheme.ThemeChoice)?.Value;
         candidate.AutoCompleteParentTodo = AutoCompleteParentTodoBox.IsChecked == true;
         if (!int.TryParse(RecycleBinDaysBox.Text.Trim(), out var retentionDays) || retentionDays is < 1 or > 3650)
         {
