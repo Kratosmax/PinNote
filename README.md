@@ -2,9 +2,13 @@
 
 PinNote 是一款面向 Windows 10 / Windows 11 的轻量桌面便签工具。它使用 WPF 和 .NET 8 构建，支持桌面便签、全局置顶、分级提醒、统一管理和全局快捷键，数据默认只保存在本机。
 
-当前版本 `1.3.1`
+当前版本 `1.3.2`
 
 > **0.6.0 升级提示**　`0.6.0` 的自动更新会在启动新版更新器前被临时 ZIP 文件锁阻断。请手动下载并安装一次当前版本。升级会保留 `%LOCALAPPDATA%\PinNote` 中的便签和设置，后续可继续使用自动更新。 [最新 Release](https://github.com/Kratosmax/PinNote/releases/latest)
+
+## 1.3.2 日期切换动效
+
+- 修复「今天」页切换日期时，时间线滚动条出现或消失导致高亮直接跳到目标日期的问题。
 
 ## 1.3.1 日期高亮与独立配色
 
@@ -208,7 +212,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 产物目录：
 
 ```text
-temp/release/v1.3.1/
+temp/release/v1.3.2/
 ```
 
 独立复核真实 ZIP 和签名清单：
@@ -217,14 +221,14 @@ temp/release/v1.3.1/
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-framework-dependent `
-  --manifest temp/release/v1.3.1/update.json `
-  --package temp/release/v1.3.1/PinNote-1.3.1-Lite-Portable.zip
+  --manifest temp/release/v1.3.2/update.json `
+  --package temp/release/v1.3.2/PinNote-1.3.2-Lite-Portable.zip
 
 dotnet run --project tools/PinNote.ReleaseTool/PinNote.ReleaseTool.csproj `
   --configuration Release --no-build -- verify `
   --channel portable-self-contained `
-  --manifest temp/release/v1.3.1/update-full.json `
-  --package temp/release/v1.3.1/PinNote-1.3.1-Full-Portable.zip
+  --manifest temp/release/v1.3.2/update-full.json `
+  --package temp/release/v1.3.2/PinNote-1.3.2-Full-Portable.zip
 ```
 
 ### 本地预览与正式包

@@ -187,7 +187,12 @@ public sealed partial class TodayPanel : UserControl
         }
     }
 
-    private void DateStrip_SizeChanged(object sender, SizeChangedEventArgs e) => PositionDateIndicator(false);
+    private void DateStrip_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!e.WidthChanged) return;
+        // The timeline scrollbar can change the strip width during a date transition.
+        PositionDateIndicator(DateIndicatorOffset.HasAnimatedProperties);
+    }
 
     private void PositionDateIndicator(bool animate)
     {
